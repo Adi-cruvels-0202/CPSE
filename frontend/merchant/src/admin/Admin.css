@@ -236,3 +236,22 @@
 @media (prefers-reduced-motion: reduce) {
   .admin-login *, .admin-login *::before, .admin-login *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Rewards (CPSE coins). */
+.rewards-form { display: grid; gap: var(--space-4, 16px); padding: var(--space-5, 20px); }
+.rewards-switch { display: flex; align-items: center; gap: var(--space-3, 12px); font-size: var(--text-sm); font-weight: var(--font-medium); }
+.rewards-grid { display: grid; gap: var(--space-3, 12px) var(--space-4, 16px); grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.rewards-grid .input-wrapper { margin: 0; }
+.rewards-exclude { border: 0; padding: 0; margin: 0; display: grid; gap: var(--space-2, 8px); }
+.rewards-chips { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); }
+.rewards-actions { display: flex; justify-content: flex-end; gap: var(--space-2, 8px); flex-wrap: wrap; }
+.rewards-adjust { display: flex; gap: var(--space-2, 8px); }
+.rewards-adjust select { max-width: 140px; }
+.rewards-adjust input { max-width: 160px; }
+.rewards-chips .starter-chip {
+  display: inline-flex; align-items: center; gap: var(--space-2, 8px);
+  padding: 8px 14px; border: 1px solid var(--color-border); border-radius: 999px;
+  background: var(--color-surface); font-size: var(--text-sm); cursor: pointer; user-select: none;
+}
+.rewards-chips .starter-chip.is-on { border-color: var(--navy); background: var(--navy-10); }
+.rewards-chips .starter-chip input { margin: 0; accent-color: var(--navy); }

@@ -119,6 +119,7 @@ anonymous and a boolean when signed in.
 | 409 | `SLUG_TAKEN` | A store link already used by another store. `details.slug` |
 | 409 | `CATEGORY_NAME_TAKEN` | The store already has a category with that name, ignoring case. `details.name` |
 | 409 | `SKU_TAKEN` | The store already uses that SKU, ignoring case. `details.sku` when known |
+| 409 | `INSUFFICIENT_COINS` | A manual coin debit larger than the wallet's usable coins |
 | 409 | `PHONE_TAKEN` | That WhatsApp number is already linked to another CPSE account |
 | 413 | `PAYLOAD_TOO_LARGE` | Body over the configured cap (32kb by default) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Unsupported charset or content encoding |
@@ -137,6 +138,7 @@ refused for a reason the customer can act on":
 | `ITEM_UNAVAILABLE` | An item sold out between the quote and the commit |
 | `VARIANT_REQUIRED` | Added a product that has several options without saying which |
 | `PAYMENT_METHOD_UNAVAILABLE` | The store does not take that payment method. `details.accepts` says what it does take |
+| `INVALID_REWARD_SETTINGS` | Reward settings that cannot go together, e.g. a milestone count without a bonus |
 | `BAD_QUANTITY` | Marking an order line short with a quantity that is not below what was ordered |
 | `NOT_TRACKED` | A stock movement on a product whose stock is not counted (`trackInventory: false`) |
 | `BELOW_RESERVED` | A stock count lower than what open orders hold. `details.reservedQuantity` |
@@ -871,6 +873,47 @@ notice. New orders alert the owner (buttons: Accept, Reject, View) while
 `notifyOrders` is on; outside WhatsApp's 24-hour window this needs an approved
 template (`WHATSAPP_ORDER_TEMPLATE`), and without one the alert is recorded as
 skipped with that reason.
+
+### Platform rewards — CPSE coins
+
+A platform-owned coin wallet for every customer, across every shop (migration
+0050; spec *Delivery Network & Rewards*, section 2). Separate from each shop's
+own loyalty points, which are unchanged. Phase 1 covers earning, the return
+window, expiry, refund reversals and admin tools; redeeming coins (checkout,
+Hubble vouchers) is Phase 2.
+
+**How coins move.** The ledger is append-only; balances change only through
+`post_reward_entry` under a row lock, and every entry has a unique idempotency
+key, so a replayed event never credits twice.
+- **Earn:** when an order reaches `completed`: `earnCoinsPer100` for every full
+  ₹100 of items after discounts (not delivery, not GST), if at least
+  `minOrderPaiseToEarn`, at most `maxCoinsPerOrder`, unless the shop type is in
+  `excludedShopCategories`. Plus `firstOrderBonus` on the customer's first
+  completed order anywhere, and `milestoneBonus` on their `milestoneOrders`-th.
+  Cancelled and rejected orders never earn.
+- **Pending:** with `pendingDays` > 0 earned coins wait (return window), then an
+  hourly job makes them usable.
+- **Expiry:** with `expiryDays`, a daily job expires coins oldest-first, less
+  what was already spent, expired or taken back.
+- **Reversal:** any refund on an order that earned coins takes back its share
+  (all of it for a cancellation refund), once per refund, from pending first.
+  Available may go below zero if the coins were already spent; nothing can be
+  redeemed until it is positive again.
+
+| | |
+|---|---|
+| `GET /me/rewards` | Bearer, customer. `{ wallet: { available, pending, reserved, lifetimeEarned, lifetimeRedeemed, lifetimeExpired, availableValuePaise, redemptionSuspended, redemptionSuspendedReason, expiringSoon: { coins, on } \| null }, programme: { isActive, earnCoinsPer100, coinValuePaise, firstOrderBonus, milestoneOrders, milestoneBonus, pendingDays, expiryDays, minOrderPaiseToEarn } }`. A customer with no wallet yet gets zeros. |
+| `GET /me/rewards/ledger` | Bearer, customer. Paged, newest first. `{ entries: [{ id, kind, label, coins, change, pending, availableAfter, pendingAfter, reason, order: { id, orderNumber } \| null, store: { id, name } \| null, availableAt, expiresAt, byAdmin, at }] }`. `change` is the signed effect on the usable balance. |
+| `GET /admin/rewards/settings` | Bearer, admin. `{ settings }` (the fields above plus `isActive`, `excludedShopCategories`). The programme starts **off**. |
+| `PUT /admin/rewards/settings` | Bearer, admin. Any of `{ isActive, earnCoinsPer100 (0–1000), coinValuePaise (1–100000), minOrderPaiseToEarn, maxCoinsPerOrder\|null, firstOrderBonus, milestoneOrders (2–1000)\|null, milestoneBonus, pendingDays (0–90), expiryDays (30–3650)\|null, excludedShopCategories }`. A milestone needs both parts (**422 `INVALID_REWARD_SETTINGS`**). Every change is logged with from/to values. |
+| `GET /admin/rewards/summary` | Bearer, admin. `{ summary: { isActive, coinValuePaise, issued, adjustedIn, adjustedOut, reversed, expired, redeemed, outstanding, liabilityPaise, wallets } }` — `liabilityPaise` is what outstanding coins are worth today. |
+| `GET /admin/rewards/wallets` | Bearer, admin. `?search=` name, email or phone (else most recently changed wallets). Paged. `{ wallets: [{ customer, wallet }] }`. |
+| `GET /admin/rewards/wallets/:customerId` | Bearer, admin. Paged ledger. `{ customer, wallet, entries }`. |
+| `POST /admin/rewards/wallets/:customerId/adjust` | Bearer, admin. `{ coins (±, not 0), reason (3–300), idempotencyKey? }`. Credit or debit usable coins; a debit beyond what is usable is **409 `INSUFFICIENT_COINS`**. The same `idempotencyKey` applies once. Logged (`reward_coins_credited`/`_debited`). |
+| `POST /admin/rewards/wallets/:customerId/suspend` | Bearer, admin. `{ reason }`. Stops redemption (earning carries on). Already suspended: **409**. Logged. |
+| `POST /admin/rewards/wallets/:customerId/reinstate` | Bearer, admin. `{ reason }`. Not suspended: **409**. Logged. |
+
+The customer order (`GET /orders/:id`) carries `coins: { earned, reversed } | null`.
 
 ### Platform admin portal
 

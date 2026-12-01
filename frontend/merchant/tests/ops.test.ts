@@ -183,6 +183,14 @@ describe('reviewer console client ↔ backend docs/API.md', () => {
     ['admin.suspend', () => adminApi.suspend(ID, 'Fake orders')],
     ['admin.reinstate', () => adminApi.reinstate(ID, 'Appeal accepted')],
     ['admin.log', () => adminApi.log({ targetType: 'store' })],
+    ['admin.rewardSettings', () => adminApi.rewardSettings()],
+    ['admin.saveRewardSettings', () => adminApi.saveRewardSettings({ isActive: true })],
+    ['admin.rewardSummary', () => adminApi.rewardSummary()],
+    ['admin.rewardWallets', () => adminApi.rewardWallets({ search: 'asha' })],
+    ['admin.rewardWallet', () => adminApi.rewardWallet(ID)],
+    ['admin.adjustCoins', () => adminApi.adjustCoins(ID, { coins: 10, reason: 'Goodwill', idempotencyKey: 'key-12345678' })],
+    ['admin.suspendRedemption', () => adminApi.suspendRedemption(ID, 'Fraud check')],
+    ['admin.reinstateRedemption', () => adminApi.reinstateRedemption(ID, 'Checked')],
   ];
 
   it.each(ADMIN_CALLS)('%s calls a documented route with the reviewer token', async (_name, call) => {

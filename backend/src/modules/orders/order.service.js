@@ -1,3 +1,4 @@
+import { coinsForOrder } from '../rewards/rewards.service.js';
 import { supabaseAdmin } from '../../lib/supabase.js';
 import { env } from '../../config/env.js';
 import { internal, notFound, conflict, unprocessable } from '../../lib/errors.js';
@@ -658,13 +659,14 @@ async function itemCounts(orderIds) {
 export async function getOrder(customerId, orderId) {
   const row = await findOwnedOrder(customerId, orderId);
 
-  const [items, history, payment, refund, adjustments, substitutions] = await Promise.all([
+  const [items, history, payment, refund, adjustments, substitutions, coins] = await Promise.all([
     listOrderItems(row.id),
     listStatusHistory(row.id),
     latestPayment(row.id),
     refunds.refundViewForOrder(row.id),
     refunds.adjustmentRefundsForOrder(row.id),
     substitutionsForOrder(row.id),
+    coinsForOrder(row.id),
   ]);
 
   if (row.checkout_group_id) {
@@ -672,7 +674,8 @@ export async function getOrder(customerId, orderId) {
     row.checkoutGroup = { ...group, orderCount: group.orders.length };
   }
 
-  return toOrderDetail(row, { items, history, payment, refund, adjustments, substitutions });
+  // CPSE coins this order earned (migration 0050), or null.
+  return { ...toOrderDetail(row, { items, history, payment, refund, adjustments, substitutions }), coins };
 }
 
 // ── Transitions ─────────────────────────────────────────────────────────────

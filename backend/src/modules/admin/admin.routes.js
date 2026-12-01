@@ -11,6 +11,7 @@ import { signInWithPassword, endSession, toSession } from '../auth/auth.service.
 import * as verification from '../verification/verification.service.js';
 import { adminSupportRouter } from '../messaging/messaging.routes.js';
 import * as portal from './adminPortal.service.js';
+import { adminRewardsRouter } from '../rewards/rewards.routes.js';
 
 /**
  * /admin — the platform admin portal: store verification (roadmap §4 P1),
@@ -214,3 +215,6 @@ adminRouter.get(
     return { data: { actions }, total };
   }),
 );
+
+// Platform rewards: rules, wallets, adjustments (migration 0050).
+adminRouter.use('/rewards', adminRewardsRouter);

@@ -146,6 +146,12 @@ export const endpoints = {
     addToCart: (id, storeId) => afterCartMutation(api.post(`/me/lists/${id}/add-to-cart`, storeId ? { storeId } : {})),
   },
 
+  // CPSE coins — the platform wallet across every shop (migration 0050).
+  rewards: {
+    mine: () => api.get('/me/rewards'),
+    ledger: (query) => api.get('/me/rewards/ledger', { query }),
+  },
+
   loyalty: {
     mine: () => api.get('/me/loyalty'),
     store: (storeId) => api.get(`/stores/${storeId}/loyalty`),

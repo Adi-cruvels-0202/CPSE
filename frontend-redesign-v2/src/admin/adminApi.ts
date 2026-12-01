@@ -31,7 +31,7 @@ export function writeAdminSession(session: AdminSession | null) {
   }
 }
 
-type Req = { method: "get" | "post"; url: string; params?: Record<string, unknown>; body?: unknown };
+type Req = { method: "get" | "post" | "put"; url: string; params?: Record<string, unknown>; body?: unknown };
 
 function query(params?: Record<string, unknown>) {
   if (!params) return "";
@@ -106,6 +106,7 @@ async function send<T>(req: Req, retried = false): Promise<{ data: T; meta?: Met
 
 const get = async <T>(url: string, params?: Record<string, unknown>) => (await send<T>({ method: "get", url, params })).data;
 const post = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: "post", url, body })).data;
+const put = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: "put", url, body })).data;
 
 export interface AdminMe { id: string; email: string; fullName: string | null }
 
@@ -147,6 +148,27 @@ export interface ReviewView {
   published?: boolean;
 }
 
+// ── Platform rewards (CPSE coins) ───────────────────────────────────────────
+export interface RewardSettings {
+  isActive: boolean; earnCoinsPer100: number; coinValuePaise: number; minOrderPaiseToEarn: number; maxCoinsPerOrder: number | null;
+  firstOrderBonus: number; milestoneOrders: number | null; milestoneBonus: number; pendingDays: number; expiryDays: number | null;
+  excludedShopCategories: string[]; updatedAt: string;
+}
+export interface RewardWallet {
+  available: number; pending: number; reserved: number; lifetimeEarned: number; lifetimeRedeemed: number; lifetimeExpired: number;
+  availableValuePaise: number; redemptionSuspended: boolean; redemptionSuspendedReason: string | null;
+}
+export interface RewardEntry {
+  id: string; kind: string; label: string; coins: number; change: number; pending: boolean; availableAfter: number; pendingAfter: number;
+  reason: string; order: { id: string; orderNumber: string | null } | null; store: { id: string; name: string | null } | null;
+  availableAt: string | null; expiresAt: string | null; byAdmin: boolean; at: string;
+}
+export interface RewardPerson { id: string; email: string | null; name: string | null; phone: string | null }
+export interface RewardSummary {
+  isActive: boolean; coinValuePaise: number; issued: number; adjustedIn: number; adjustedOut: number; reversed: number; expired: number;
+  redeemed: number; outstanding: number; liabilityPaise: number; wallets: number;
+}
+
 export const adminApi = {
   login: (email: string, password: string) =>
     post<{ admin: AdminMe; session: AdminSession }>("/admin/auth/login", { email, password }),
@@ -169,4 +191,13 @@ export const adminApi = {
   escalated: () => get<{ conversations: (Conversation & { store?: { id: string; name: string } })[] }>("/admin/support"),
   conversation: (id: string) => get<{ conversation: Conversation & { store?: { id: string; name: string } } }>(`/admin/support/${id}`),
   reply: (id: string, body: string, resolve = false) => post<{ conversation: Conversation }>(`/admin/support/${id}/messages`, { body, resolve }),
+  rewardSettings: () => get<{ settings: RewardSettings }>("/admin/rewards/settings"),
+  saveRewardSettings: (body: Partial<Omit<RewardSettings, "updatedAt">>) => put<{ settings: RewardSettings }>("/admin/rewards/settings", body),
+  rewardSummary: () => get<{ summary: RewardSummary }>("/admin/rewards/summary"),
+  rewardWallets: (params: { search?: string; page?: number }) => send<{ wallets: { customer: RewardPerson; wallet: RewardWallet }[] }>({ method: "get", url: "/admin/rewards/wallets", params }),
+  rewardWallet: (customerId: string, page = 1) => send<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>({ method: "get", url: `/admin/rewards/wallets/${customerId}`, params: { page } }),
+  adjustCoins: (customerId: string, body: { coins: number; reason: string; idempotencyKey: string }) =>
+    post<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>(`/admin/rewards/wallets/${customerId}/adjust`, body),
+  suspendRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/suspend`, { reason }),
+  reinstateRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/reinstate`, { reason }),
 };

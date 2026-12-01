@@ -1,0 +1,86 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Route, Routes } from 'react-router-dom';
+import { cleanup, click, byLabel, byText, fakeServer, render, text, type, waitFor } from './helpers/render';
+import AdminApp from '../src/admin/AdminApp';
+import { writeAdminSession } from '../src/admin/adminApi';
+
+/** Admin → Rewards: the earning rules, the summary and customer wallets. */
+
+const C = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const META = (total: number) => ({ page: 1, limit: 20, total, totalPages: 1, hasNextPage: false });
+
+const settings = (over: Record<string, unknown> = {}) => ({
+  isActive: false, earnCoinsPer100: 2, coinValuePaise: 20, minOrderPaiseToEarn: 0, maxCoinsPerOrder: null, firstOrderBonus: 20,
+  milestoneOrders: null, milestoneBonus: 0, pendingDays: 0, expiryDays: null, excludedShopCategories: [], updatedAt: '2026-12-01T00:00:00Z', ...over,
+});
+const summary = { isActive: false, coinValuePaise: 20, issued: 120, adjustedIn: 10, adjustedOut: 0, reversed: 4, expired: 6, redeemed: 0, outstanding: 120, liabilityPaise: 2400, wallets: 3 };
+const wallet = (over: Record<string, unknown> = {}) => ({
+  available: 50, pending: 0, reserved: 0, lifetimeEarned: 50, lifetimeRedeemed: 0, lifetimeExpired: 0, availableValuePaise: 1000,
+  redemptionSuspended: false, redemptionSuspendedReason: null, ...over,
+});
+const person = { id: C, email: 'asha@test', name: 'Asha Verma', phone: null };
+
+const adminApp = () => <Routes><Route path="/admin/*" element={<AdminApp />} /></Routes>;
+const portal = (extra: any[] = []) => fakeServer([
+  ['GET', /^\/admin\/me$/, () => ({ data: { admin: { id: 'me', email: 'admin@cpse.test', fullName: null } } })],
+  ['GET', /^\/admin\/rewards\/settings$/, () => ({ data: { settings: settings() } })],
+  ['GET', /^\/admin\/rewards\/summary$/, () => ({ data: { summary } })],
+  ...extra,
+]);
+
+beforeEach(() => writeAdminSession({ accessToken: 'admin-token', refreshToken: 'admin-refresh' }));
+afterEach(cleanup);
+
+describe('admin rewards', () => {
+  it('is in the sidebar and shows what is outstanding', async () => {
+    portal();
+    await render(adminApp(), { path: '/admin/rewards' });
+    await waitFor(() => text().includes('Worth today (liability)'));
+    expect(document.querySelector('nav[aria-label="Admin"]')!.textContent).toContain('Rewards');
+    expect(text()).toContain('₹24.00');
+  });
+
+  it('saves the rules in the API’s units: ₹ to paise, blank to none', async () => {
+    const sent = portal([
+      ['PUT', /^\/admin\/rewards\/settings$/, (req) => ({ data: { settings: settings(req.body) } })],
+    ]);
+    await render(adminApp(), { path: '/admin/rewards' });
+    await waitFor(() => text().includes('Earning rules'));
+    await click(byLabel(/Programme on/));
+    await type(byLabel('Minimum order to earn (₹)'), '250');
+    await type(byLabel('Milestone: bonus on the Nth completed order'), '5');
+    await type(byLabel('Milestone bonus (coins)'), '50');
+    await type(byLabel('Coins expire after (days)'), '365');
+    await click(byLabel('Pharmacy / Chemist'));
+    await click(byText('button', 'Save rules'));
+    await waitFor(() => sent.some((r) => r.method === 'PUT'));
+    expect(sent.find((r) => r.method === 'PUT')!.body).toEqual({
+      isActive: true, earnCoinsPer100: 2, coinValuePaise: 20, minOrderPaiseToEarn: 25000, maxCoinsPerOrder: null, firstOrderBonus: 20,
+      milestoneOrders: 5, milestoneBonus: 50, pendingDays: 0, expiryDays: 365, excludedShopCategories: ['pharmacy'],
+    });
+    await waitFor(() => text().includes('Customers earn coins with these rules'));
+  });
+
+  it('removes coins from a wallet with a reason and one idempotency key', async () => {
+    const sent = portal([
+      ['GET', /^\/admin\/rewards\/wallets$/, () => ({ data: { wallets: [{ customer: person, wallet: wallet() }] }, meta: META(1) })],
+      ['GET', new RegExp(`^/admin/rewards/wallets/${C}$`), () => ({ data: { customer: person, wallet: wallet(), entries: [] }, meta: META(0) })],
+      ['POST', new RegExp(`^/admin/rewards/wallets/${C}/adjust$`), () => ({ data: { customer: person, wallet: wallet({ available: 40 }), entries: [] } })],
+    ]);
+    await render(adminApp(), { path: '/admin/rewards' });
+    await waitFor(() => text().includes('Earning rules'));
+    await click(byText('button', 'Customer wallets'));
+    await waitFor(() => text().includes('asha@test'));
+    await click(byText('button', 'Open'));
+    await waitFor(() => text().includes('Add or remove coins'));
+    await type(document.querySelector('select[aria-label="Add or remove"]') as HTMLSelectElement, 'debit');
+    await type(document.querySelector('input[aria-label="Coins"]') as HTMLInputElement, '10');
+    expect((byText('button', 'Remove 10 coins') as HTMLButtonElement).disabled).toBe(true);
+    await type(byLabel(/^Reason/), 'Duplicate bonus');
+    await click(byText('button', 'Remove 10 coins'));
+    await waitFor(() => text().includes('Removed 10 coins. Logged.'));
+    const body = sent.find((r) => r.method === 'POST')!.body;
+    expect(body).toMatchObject({ coins: -10, reason: 'Duplicate bonus' });
+    expect(body.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});

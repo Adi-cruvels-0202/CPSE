@@ -216,6 +216,13 @@ export function OrderPage() {
 
       <Fulfilment order={order} />
 
+      {order.coins?.earned ? (
+        <p className="notice notice--success" role="status">
+          This order earned you <strong>{order.coins.earned} CPSE coins</strong>
+          {order.coins.reversed ? ` (${order.coins.reversed} taken back after a refund)` : ''}. <Link to="/coins">See your coins</Link>
+        </p>
+      ) : null}
+
       {substitutionPreferenceLabel(order.substitutionPreference) ? (
         <p className="muted">If something is out of stock: {substitutionPreferenceLabel(order.substitutionPreference)}.</p>
       ) : null}

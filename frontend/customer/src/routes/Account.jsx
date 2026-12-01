@@ -87,7 +87,8 @@ export function Account() {
 
         <AccountGroup title="Payments and rewards">
           <AccountLink to="/khata" icon={<LedgerIcon />} label="Khata" />
-          <AccountLink to="/points" icon={<ShopIcon />} label="Points" />
+          <AccountLink to="/coins" icon={<LedgerIcon />} label="CPSE coins" />
+          <AccountLink to="/points" icon={<ShopIcon />} label="Shop points" />
         </AccountGroup>
 
         <AccountGroup title="Account and support">

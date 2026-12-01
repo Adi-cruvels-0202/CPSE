@@ -1,0 +1,127 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { validate } from '../../middleware/validate.js';
+import { writeLimiter } from '../../middleware/rateLimit.js';
+import { requireAuth, requireCustomer } from '../../middleware/requireAuth.js';
+import { requireAdmin } from '../../middleware/requireAdmin.js';
+import { respond, respondPage, pageQuery, uuid } from '../../lib/merchantRoute.js';
+import { SHOP_CATEGORIES } from '../merchantStores/merchantStore.schemas.js';
+import * as rewards from './rewards.service.js';
+
+/**
+ * Platform rewards (migration 0050).
+ *
+ *   /me/rewards            the customer's CPSE coin wallet and history
+ *   /admin/rewards         rules, wallets, manual adjustments, summary
+ */
+
+// ── Customer ────────────────────────────────────────────────────────────────
+
+export const meRewardsRouter = Router();
+
+meRewardsRouter.get('/rewards', ...requireCustomer, respond(async (req) => rewards.myRewards(req.customer.id)));
+
+meRewardsRouter.get(
+  '/rewards/ledger',
+  ...requireCustomer,
+  validate({ query: pageQuery({}, { maxLimit: 50 }) }),
+  respondPage(async (req) => {
+    const { entries, total } = await rewards.myLedger(req.customer.id, req.query);
+    return { data: { entries }, total };
+  }),
+);
+
+// ── Admin ───────────────────────────────────────────────────────────────────
+
+export const adminRewardsRouter = Router();
+const admin = [requireAuth, requireAdmin];
+const customerParams = z.object({ customerId: uuid('customer') }).strict();
+const reason = (what) => z.string().trim().min(3, `Say why ${what} (3 characters or more).`).max(300);
+
+adminRewardsRouter.get('/settings', ...admin, respond(async () => ({ settings: await rewards.getSettings() })));
+
+adminRewardsRouter.put(
+  '/settings',
+  writeLimiter,
+  ...admin,
+  validate({
+    body: z
+      .object({
+        isActive: z.boolean().optional(),
+        earnCoinsPer100: z.number().int().min(0).max(1000).optional(),
+        coinValuePaise: z.number().int().min(1).max(100000).optional(),
+        minOrderPaiseToEarn: z.number().int().min(0).max(100_000_000).optional(),
+        maxCoinsPerOrder: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        firstOrderBonus: z.number().int().min(0).max(100000).optional(),
+        milestoneOrders: z.number().int().min(2).max(1000).nullable().optional(),
+        milestoneBonus: z.number().int().min(0).max(100000).optional(),
+        pendingDays: z.number().int().min(0).max(90).optional(),
+        expiryDays: z.number().int().min(30).max(3650).nullable().optional(),
+        excludedShopCategories: z.array(z.enum(SHOP_CATEGORIES)).max(SHOP_CATEGORIES.length).optional(),
+      })
+      .strict()
+      .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),
+  }),
+  respond(async (req) => ({ settings: await rewards.updateSettings(req.admin, req.body) })),
+);
+
+adminRewardsRouter.get('/summary', ...admin, respond(async () => ({ summary: await rewards.summary() })));
+
+adminRewardsRouter.get(
+  '/wallets',
+  ...admin,
+  validate({ query: pageQuery({ search: z.string().trim().min(1).max(100).optional() }, { maxLimit: 50 }) }),
+  respondPage(async (req) => {
+    const { wallets, total } = await rewards.listWallets(req.query);
+    return { data: { wallets }, total };
+  }),
+);
+
+adminRewardsRouter.get(
+  '/wallets/:customerId',
+  requireAuth,
+  validate({ params: customerParams, query: pageQuery({}, { maxLimit: 100 }) }),
+  requireAdmin,
+  respondPage(async (req) => {
+    const { entries, total, ...rest } = await rewards.walletDetail(req.params.customerId, req.query);
+    return { data: { ...rest, entries }, total };
+  }),
+);
+
+adminRewardsRouter.post(
+  '/wallets/:customerId/adjust',
+  writeLimiter,
+  requireAuth,
+  validate({ params: customerParams }),
+  requireAdmin,
+  validate({
+    body: z
+      .object({
+        coins: z.number().int().min(-1_000_000).max(1_000_000).refine((n) => n !== 0, 'Coins cannot be 0.'),
+        reason: reason('the coins are changed'),
+        idempotencyKey: z.string().trim().min(8).max(100).optional(),
+      })
+      .strict(),
+  }),
+  respond(async (req) => rewards.adjustCoins(req.admin, req.params.customerId, req.body)),
+);
+
+adminRewardsRouter.post(
+  '/wallets/:customerId/suspend',
+  writeLimiter,
+  requireAuth,
+  validate({ params: customerParams }),
+  requireAdmin,
+  validate({ body: z.object({ reason: reason('redemption is suspended') }).strict() }),
+  respond(async (req) => rewards.setRedemptionSuspended(req.admin, req.params.customerId, { suspended: true, reason: req.body.reason })),
+);
+
+adminRewardsRouter.post(
+  '/wallets/:customerId/reinstate',
+  writeLimiter,
+  requireAuth,
+  validate({ params: customerParams }),
+  requireAdmin,
+  validate({ body: z.object({ reason: reason('redemption is allowed again') }).strict() }),
+  respond(async (req) => rewards.setRedemptionSuspended(req.admin, req.params.customerId, { suspended: false, reason: req.body.reason })),
+);

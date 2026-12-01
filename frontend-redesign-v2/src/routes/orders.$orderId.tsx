@@ -257,6 +257,13 @@ function OrderPage() {
                 . It has been taken off your bill.
               </p>
             ) : null}
+            {order.coins?.earned ? (
+              <p className="mt-3 rounded-lg bg-success/10 px-3 py-2 text-sm" role="status">
+                This order earned you <strong>{order.coins.earned} CPSE coins</strong>
+                {order.coins.reversed ? ` (${order.coins.reversed} taken back after a refund)` : ""}.{" "}
+                <Link to="/coins" className="underline">See your coins</Link>
+              </p>
+            ) : null}
             {order.itemsChangedAt && order.isCancellable ? (
               <p className="mt-2 text-sm text-muted-foreground">The shop couldn't pack everything and went ahead with the rest. Don't want it like this? You can cancel the order below.</p>
             ) : null}

@@ -771,6 +771,16 @@ export async function transitionOrder(orderRow, toStatus, { changedBy, note = nu
 
   // A paid order that ended has a refund opened by the trigger; send it on.
   if (ends) await refunds.afterOrderEnded(orderRow.id);
+  // ...and a delivery booked for it is called off (never throws; the
+  // delivery reconciliation job catches anything missed).
+  if (ends && (orderRow.fulfilment_mode ?? data.fulfilment_mode) === 'delivery') {
+    try {
+      const { afterOrderEnded } = await import('../delivery/delivery.service.js');
+      await afterOrderEnded(orderRow.id);
+    } catch (error) {
+      logger.warn('could not call off the delivery of an ended order', { orderId: orderRow.id, reason: error?.message });
+    }
+  }
 
   return data;
 }

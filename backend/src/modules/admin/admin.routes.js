@@ -16,6 +16,7 @@ import * as team from './adminTeam.service.js';
 import { ROLES } from '../../lib/adminPermissions.js';
 import { adminRewardsRouter } from '../rewards/rewards.routes.js';
 import { adminVouchersRouter } from '../vouchers/voucher.routes.js';
+import { adminDeliveryRouter, adminRidersRouter } from '../delivery/delivery.routes.js';
 
 /**
  * /admin — the platform admin portal: store verification (roadmap §4 P1),
@@ -280,3 +281,5 @@ adminRouter.delete(
 // Platform rewards: rules, wallets, adjustments (migration 0050).
 adminRouter.use('/rewards', adminRewardsRouter);
 adminRouter.use('/vouchers', adminVouchersRouter);
+adminRouter.use('/delivery', adminDeliveryRouter);
+adminRouter.use('/riders', adminRidersRouter);

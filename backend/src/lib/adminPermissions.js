@@ -22,6 +22,7 @@ export const PERMISSIONS = Object.freeze([
   'delivery.view',
   'delivery.manage',
   'riders.manage',
+  'payouts.manage',
   'admins.manage',
 ]);
 
@@ -33,7 +34,7 @@ export const ROLES = Object.freeze({
   ],
   finance: [
     'overview.view', 'stores.view', 'accounts.view', 'log.view', 'rewards.view', 'rewards.configure', 'rewards.adjust',
-    'vouchers.manage', 'reconciliation.view', 'delivery.view',
+    'vouchers.manage', 'reconciliation.view', 'delivery.view', 'payouts.manage',
   ],
   support: [
     'overview.view', 'stores.view', 'accounts.view', 'accounts.suspend', 'support.handle', 'log.view', 'rewards.view', 'delivery.view',

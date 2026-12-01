@@ -1,5 +1,5 @@
 import { supabaseAdmin } from '../../lib/supabase.js';
-import { conflict, internal, notFound, unprocessable } from '../../lib/errors.js';
+import { AppError, conflict, internal, notFound, unprocessable } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
 import * as customerNotifications from '../notifications/notification.service.js';
 import { STATUS_LABELS, ORDER_STATUSES } from '../orders/order.state.js';
@@ -249,6 +249,20 @@ export async function listOrders(store, { status, fulfilmentMode, from, to, page
 async function act(store, orderId, action, toStatus, { note = null, patch = {} } = {}) {
   const row = await findStoreOrder(store, orderId);
   assertAllowed(row, action);
+  // While a CPSE rider or partner has the delivery, the delivery moves the
+  // order (picked up → out for delivery, delivered → completed), not the shop.
+  if (row.fulfilment_mode === 'delivery' && ['out_for_delivery', 'completed'].includes(toStatus)) {
+    let open = null;
+    try {
+      const { openRequestFor } = await import('../delivery/delivery.service.js');
+      open = await openRequestFor(row.id);
+    } catch {
+      open = null;
+    }
+    if (open) {
+      throw new AppError(409, 'DELIVERY_IN_PROGRESS', 'A delivery rider is handling this order; it updates by itself. Cancel the delivery to deliver it yourself.');
+    }
+  }
   await transitionOrder(row, toStatus, { changedBy: 'store', note, patch });
   return getOrder(store, orderId);
 }

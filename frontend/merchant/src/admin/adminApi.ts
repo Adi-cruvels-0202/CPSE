@@ -71,8 +71,13 @@ async function send<T>(config: AxiosRequestConfig, retried = false): Promise<{ d
 const get = async <T>(url: string, params?: Record<string, unknown>) => (await send<T>({ method: 'get', url, params })).data;
 const post = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'post', url, data: body })).data;
 const put = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'put', url, data: body })).data;
+const patch = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'patch', url, data: body })).data;
+const del = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'delete', url, data: body })).data;
 
-export interface AdminMe { id: string; email: string; fullName: string | null }
+export interface AdminMe { id: string; email: string; fullName: string | null; role?: string; roleLabel?: string; permissions?: string[] }
+export interface TeamMember { id: string; email: string; fullName: string | null; role: string; roleLabel: string; permissions: string[]; since: string }
+export interface TeamRole { role: string; label: string; permissions: string[] }
+export interface Team { admins: TeamMember[]; roles: TeamRole[] }
 
 export interface AdminAction {
   id: string; at: string; admin: { id: string | null; email: string }; action: string;
@@ -165,4 +170,8 @@ export const adminApi = {
     post<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>(`/admin/rewards/wallets/${customerId}/adjust`, body),
   suspendRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/suspend`, { reason }),
   reinstateRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/reinstate`, { reason }),
+  team: () => get<Team>('/admin/admins'),
+  addAdmin: (email: string, role: string) => post<Team>('/admin/admins', { email, role }),
+  changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),
+  removeAdmin: (adminId: string, reason: string) => del<Team>(`/admin/admins/${adminId}`, { reason }),
 };

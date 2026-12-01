@@ -289,7 +289,18 @@ Every scenario in the spec's section 5 becomes an automated integration test aga
 | Customer wallet and history screens | ✅ | customer app `/coins` (original and V2); coins shown on the order page |
 | Admin: rules, summary/liability, wallet search, manual credit/debit with reason (logged, idempotent), suspend redemption | ✅ | Admin → Rewards (original and V2) |
 | Every manual change auditable | ✅ | `admin_actions` (new reward actions) |
-| Permission-controlled adjustments | ⏳ | needs RBAC (D7) — any admin can adjust today |
+| Permission-controlled adjustments | ✅ | `rewards.adjust` (finance, super admin) — see RBAC below |
 | Redeem coins (checkout, vouchers), reservations | ⏳ Phase 2 | kinds reserved in the ledger |
 
 Tests: backend `tests/integration/rewards.test.js` (16), customer `tests/coins.test.jsx` (3), admin `tests/admin-rewards.test.tsx` (3), admin client contract (`tests/ops.test.ts`).
+
+### Phase 1 — Admin roles and permissions (built)
+
+| Spec item | Done | Where |
+|---|---|---|
+| Role-based access control | ✅ | migration `0051_admin_roles.sql`; `src/lib/adminPermissions.js`; `requirePermission` on every admin route |
+| Roles | ✅ | super admin, operations, finance, support; earlier admins became super admins |
+| Manage the team | ✅ | Admin → Admins (super admins): add with a role, change role with a reason, remove — logged; never yourself, never the last super admin |
+| Screens follow the role | ✅ | menus show only allowed pages; buttons a role cannot use are hidden; the server refuses anyway |
+
+Tests: backend `tests/integration/adminRoles.test.js` (11); admin app role tests in `tests/admin-rewards.test.tsx`.

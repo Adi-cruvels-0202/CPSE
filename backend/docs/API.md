@@ -120,6 +120,7 @@ anonymous and a boolean when signed in.
 | 409 | `CATEGORY_NAME_TAKEN` | The store already has a category with that name, ignoring case. `details.name` |
 | 409 | `SKU_TAKEN` | The store already uses that SKU, ignoring case. `details.sku` when known |
 | 409 | `INSUFFICIENT_COINS` | A manual coin debit larger than the wallet's usable coins |
+| 409 | `LAST_SUPER_ADMIN` | Demoting or removing the only super admin |
 | 409 | `PHONE_TAKEN` | That WhatsApp number is already linked to another CPSE account |
 | 413 | `PAYLOAD_TOO_LARGE` | Body over the configured cap (32kb by default) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Unsupported charset or content encoding |
@@ -874,6 +875,31 @@ notice. New orders alert the owner (buttons: Accept, Reject, View) while
 template (`WHATSAPP_ORDER_TEMPLATE`), and without one the alert is recorded as
 skipped with that reason.
 
+**Roles and permissions (migration 0051).** Every admin has a role; every
+admin route checks one permission on the server (**403** otherwise). Admins
+that existed before 0051 are super admins.
+
+| Role | Permissions |
+|---|---|
+| `super_admin` | all, including `admins.manage` |
+| `operations` | `overview.view`, `stores.view`, `stores.review`, `stores.unpublish`, `accounts.view`, `support.handle`, `log.view`, `rewards.view`, `delivery.view`, `delivery.manage`, `riders.manage` |
+| `finance` | `overview.view`, `stores.view`, `accounts.view`, `log.view`, `rewards.view`, `rewards.configure`, `rewards.adjust`, `vouchers.manage`, `reconciliation.view`, `delivery.view` |
+| `support` | `overview.view`, `stores.view`, `accounts.view`, `accounts.suspend`, `support.handle`, `log.view`, `rewards.view`, `delivery.view` |
+
+Route permissions: verification → `stores.review`; overview → `overview.view`;
+stores → `stores.view` / unpublish `stores.unpublish`; accounts →
+`accounts.view` / suspend, reinstate `accounts.suspend`; support →
+`support.handle`; log → `log.view`; rewards reads → `rewards.view`, settings
+→ `rewards.configure`, wallet adjust/suspend/reinstate → `rewards.adjust`;
+team → `admins.manage`.
+
+| | |
+|---|---|
+| `GET /admin/admins` | `admins.manage`. `{ admins: [{ id, email, fullName, role, roleLabel, permissions, since }], roles: [{ role, label, permissions }] }`. |
+| `POST /admin/admins` | `admins.manage`. `{ email, role }` — an existing customer-app account, not a shop account, not suspended, not already an admin (**409**); unknown email **404**. → **201** with the list. Logged. |
+| `PATCH /admin/admins/:adminId` | `admins.manage`. `{ role, reason }`. Not yourself (**403**); never the last super admin (**409 `LAST_SUPER_ADMIN`**). Logged with from/to. |
+| `DELETE /admin/admins/:adminId` | `admins.manage`. `{ reason }`. Same rules. Logged. |
+
 ### Platform rewards — CPSE coins
 
 A platform-owned coin wallet for every customer, across every shop (migration
@@ -930,7 +956,7 @@ verification events.
 | | |
 |---|---|
 | `POST /admin/auth/login` | **public.** `{ email, password }` → `{ admin: { id, email, fullName }, session, roles: ["admin"] }`. Not an admin: **403**, and the session is ended. Suspended: **403 `ACCOUNT_SUSPENDED`**. |
-| `GET /admin/me` | Bearer, admin. `{ admin: { id, email, fullName } }`. |
+| `GET /admin/me` | Bearer, admin. `{ admin: { id, email, fullName, role, roleLabel, permissions[] } }`. Login answers the same `admin`. |
 | `GET /admin/overview` | Admin. `{ overview: { you: { id, email }, stores: { total, published, waitingForReview, sentBack, waitingToPublish }, accounts: { total, merchants, customers, suspended }, support: { escalated }, recentActions } }`. |
 | `GET /admin/verifications` | Admin. `?status=pending&page=&limit=` → `{ stores }`, oldest first. |
 | `GET /admin/verifications/:storeId` | Admin. `{ store: { …, publishRequestedAt }, verification }` — `publishRequestedAt` set means approving also publishes the store. |

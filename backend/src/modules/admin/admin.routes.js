@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
 import { authLimiter, writeLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
-import { requireAdmin, loadAdmin } from '../../middleware/requireAdmin.js';
+import { requireAdmin, requirePermission, loadAdmin } from '../../middleware/requireAdmin.js';
+import { permissionsFor, ROLE_LABELS } from '../../lib/adminPermissions.js';
 import { respond, respondPage, pageQuery, uuid } from '../../lib/merchantRoute.js';
 import { forbidden } from '../../lib/errors.js';
 import { loginSchema } from '../auth/auth.schemas.js';
@@ -11,6 +12,8 @@ import { signInWithPassword, endSession, toSession } from '../auth/auth.service.
 import * as verification from '../verification/verification.service.js';
 import { adminSupportRouter } from '../messaging/messaging.routes.js';
 import * as portal from './adminPortal.service.js';
+import * as team from './adminTeam.service.js';
+import { ROLES } from '../../lib/adminPermissions.js';
 import { adminRewardsRouter } from '../rewards/rewards.routes.js';
 
 /**
@@ -21,7 +24,10 @@ import { adminRewardsRouter } from '../rewards/rewards.routes.js';
  */
 export const adminRouter = Router();
 
-const toAdmin = (row) => ({ id: row.id, email: row.email, fullName: row.full_name ?? null });
+const toAdmin = (row) => {
+  const role = row.role ?? 'super_admin';
+  return { id: row.id, email: row.email, fullName: row.full_name ?? null, role, roleLabel: ROLE_LABELS[role] ?? role, permissions: permissionsFor(role) };
+};
 
 adminRouter.post(
   '/auth/login',
@@ -52,6 +58,7 @@ adminRouter.get(
   '/verifications',
   requireAuth,
   requireAdmin,
+  requirePermission('stores.review'),
   validate({ query: pageQuery({ status: statuses.optional() }, { maxLimit: 50 }) }),
   respondPage(async (req) => {
     const { stores, total } = await verification.listForReview(req.query);
@@ -64,6 +71,7 @@ adminRouter.get(
   requireAuth,
   validate({ params: storeParams }),
   requireAdmin,
+  requirePermission('stores.review'),
   respond(async (req) => verification.reviewView(req.params.storeId)),
 );
 
@@ -72,6 +80,7 @@ adminRouter.get(
   requireAuth,
   validate({ params: z.object({ storeId: uuid('store'), documentId: uuid('document') }).strict() }),
   requireAdmin,
+  requirePermission('stores.review'),
   respond(async (req) => verification.documentUrl(req.params.storeId, req.params.documentId)),
 );
 
@@ -81,6 +90,7 @@ adminRouter.post(
   requireAuth,
   validate({ params: storeParams }),
   requireAdmin,
+  requirePermission('stores.review'),
   validate({ body: z.object({ note: z.string().trim().min(1).max(500).optional() }).strict() }),
   respond(async (req) => verification.decide(req.params.storeId, req.admin, { decision: 'approve', note: req.body.note ?? null })),
 );
@@ -91,6 +101,7 @@ adminRouter.post(
   requireAuth,
   validate({ params: storeParams }),
   requireAdmin,
+  requirePermission('stores.review'),
   validate({
     body: z
       .object({
@@ -117,6 +128,7 @@ adminRouter.get(
   '/overview',
   requireAuth,
   requireAdmin,
+  requirePermission('overview.view'),
   respond(async (req) => ({ overview: await portal.overview(req.admin) })),
 );
 
@@ -124,6 +136,7 @@ adminRouter.get(
   '/stores',
   requireAuth,
   requireAdmin,
+  requirePermission('stores.view'),
   validate({
     query: pageQuery({
       search,
@@ -142,6 +155,7 @@ adminRouter.get(
   requireAuth,
   validate({ params: storeParams }),
   requireAdmin,
+  requirePermission('stores.view'),
   respond(async (req) => portal.storeDetail(req.params.storeId)),
 );
 
@@ -151,6 +165,7 @@ adminRouter.post(
   requireAuth,
   validate({ params: storeParams }),
   requireAdmin,
+  requirePermission('stores.unpublish'),
   validate({ body: z.object({ reason: reason('the store is taken off') }).strict() }),
   respond(async (req) => portal.unpublishStore(req.admin, req.params.storeId, req.body)),
 );
@@ -159,6 +174,7 @@ adminRouter.get(
   '/accounts',
   requireAuth,
   requireAdmin,
+  requirePermission('accounts.view'),
   validate({
     query: pageQuery({
       search,
@@ -177,6 +193,7 @@ adminRouter.get(
   requireAuth,
   validate({ params: accountParams }),
   requireAdmin,
+  requirePermission('accounts.view'),
   respond(async (req) => portal.accountDetail(req.params.accountId)),
 );
 
@@ -186,6 +203,7 @@ adminRouter.post(
   requireAuth,
   validate({ params: accountParams }),
   requireAdmin,
+  requirePermission('accounts.suspend'),
   validate({ body: z.object({ reason: reason('the account is suspended') }).strict() }),
   respond(async (req) => portal.suspendAccount(req.admin, req.params.accountId, req.body)),
 );
@@ -196,6 +214,7 @@ adminRouter.post(
   requireAuth,
   validate({ params: accountParams }),
   requireAdmin,
+  requirePermission('accounts.suspend'),
   validate({ body: z.object({ reason: reason('the account is reinstated') }).strict() }),
   respond(async (req) => portal.reinstateAccount(req.admin, req.params.accountId, req.body)),
 );
@@ -204,6 +223,7 @@ adminRouter.get(
   '/log',
   requireAuth,
   requireAdmin,
+  requirePermission('log.view'),
   validate({
     query: pageQuery({
       targetType: z.enum(['store', 'account', 'admin']).optional(),
@@ -214,6 +234,46 @@ adminRouter.get(
     const { actions, total } = await portal.listActions(req.query);
     return { data: { actions }, total };
   }),
+);
+
+// ── Admin team (migration 0051): super admins only ─────────────────────────
+
+const adminParams = z.object({ adminId: uuid('admin') }).strict();
+const roleEnum = z.enum(Object.keys(ROLES));
+const teamReason = z.string().trim().min(3, 'Say why (3 characters or more).').max(300);
+
+adminRouter.get('/admins', requireAuth, requireAdmin, requirePermission('admins.manage'), respond(async () => team.listAdmins()));
+
+adminRouter.post(
+  '/admins',
+  writeLimiter,
+  requireAuth,
+  requireAdmin,
+  requirePermission('admins.manage'),
+  validate({ body: z.object({ email: z.string().trim().email().max(254), role: roleEnum }).strict() }),
+  respond(async (req) => team.addAdmin(req.admin, req.body), { created: true }),
+);
+
+adminRouter.patch(
+  '/admins/:adminId',
+  writeLimiter,
+  requireAuth,
+  validate({ params: adminParams }),
+  requireAdmin,
+  requirePermission('admins.manage'),
+  validate({ body: z.object({ role: roleEnum, reason: teamReason }).strict() }),
+  respond(async (req) => team.changeRole(req.admin, req.params.adminId, req.body)),
+);
+
+adminRouter.delete(
+  '/admins/:adminId',
+  writeLimiter,
+  requireAuth,
+  validate({ params: adminParams }),
+  requireAdmin,
+  requirePermission('admins.manage'),
+  validate({ body: z.object({ reason: teamReason }).strict() }),
+  respond(async (req) => team.removeAdmin(req.admin, req.params.adminId, req.body)),
 );
 
 // Platform rewards: rules, wallets, adjustments (migration 0050).

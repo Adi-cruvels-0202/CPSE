@@ -191,6 +191,10 @@ describe('reviewer console client ↔ backend docs/API.md', () => {
     ['admin.adjustCoins', () => adminApi.adjustCoins(ID, { coins: 10, reason: 'Goodwill', idempotencyKey: 'key-12345678' })],
     ['admin.suspendRedemption', () => adminApi.suspendRedemption(ID, 'Fraud check')],
     ['admin.reinstateRedemption', () => adminApi.reinstateRedemption(ID, 'Checked')],
+    ['admin.team', () => adminApi.team()],
+    ['admin.addAdmin', () => adminApi.addAdmin('p@cpse.test', 'finance')],
+    ['admin.changeAdminRole', () => adminApi.changeAdminRole(ID, 'support', 'Moved team')],
+    ['admin.removeAdmin', () => adminApi.removeAdmin(ID, 'Left')],
   ];
 
   it.each(ADMIN_CALLS)('%s calls a documented route with the reviewer token', async (_name, call) => {

@@ -84,3 +84,52 @@ describe('admin rewards', () => {
     expect(body.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
+
+describe('admin roles', () => {
+  const asRole = (role: string, roleLabel: string, permissions: string[], extra: any[] = []) => fakeServer([
+    ['GET', /^\/admin\/me$/, () => ({ data: { admin: { id: 'me', email: 'admin@cpse.test', fullName: null, role, roleLabel, permissions } } })],
+    ['GET', /^\/admin\/rewards\/settings$/, () => ({ data: { settings: settings() } })],
+    ['GET', /^\/admin\/rewards\/summary$/, () => ({ data: { summary } })],
+    ...extra,
+  ]);
+
+  it('shows only the sections the role allows, and says so if one is opened anyway', async () => {
+    asRole('finance', 'Finance', ['overview.view', 'rewards.view', 'rewards.configure', 'rewards.adjust', 'log.view'], [
+      ['GET', /^\/admin\/overview$/, () => ({ data: { overview: null } })],
+    ]);
+    await render(adminApp(), { path: '/admin/verifications' });
+    await waitFor(() => text().includes('Not part of your role'));
+    const nav = document.querySelector('nav[aria-label="Admin"]')!.textContent!;
+    expect(nav).toContain('Rewards');
+    expect(nav).not.toContain('Store verification');
+    expect(nav).not.toContain('Admins');
+    expect(text()).toContain('Your role (Finance) cannot open this page');
+  });
+
+  it('a role that may only view rewards sees the rules without the save button', async () => {
+    asRole('support', 'Support', ['overview.view', 'rewards.view']);
+    await render(adminApp(), { path: '/admin/rewards' });
+    await waitFor(() => text().includes('Earning rules'));
+    expect(text()).toContain('Your role can see the rules but not change them.');
+    expect(() => byText('button', 'Save rules')).toThrow();
+  });
+
+  it('a super admin adds an admin with a role', async () => {
+    const team = (admins: any[]) => ({
+      admins,
+      roles: [{ role: 'super_admin', label: 'Super admin', permissions: ['admins.manage'] }, { role: 'finance', label: 'Finance', permissions: ['rewards.adjust'] }, { role: 'support', label: 'Support', permissions: ['support.handle'] }],
+    });
+    const meRow = { id: 'me', email: 'admin@cpse.test', fullName: null, role: 'super_admin', roleLabel: 'Super admin', permissions: ['admins.manage'], since: '2026-10-01T00:00:00Z' };
+    const sent = asRole('super_admin', 'Super admin', ['admins.manage', 'overview.view'], [
+      ['GET', /^\/admin\/admins$/, () => ({ data: team([meRow]) })],
+      ['POST', /^\/admin\/admins$/, (req) => ({ status: 201, data: team([meRow, { ...meRow, id: 'x', email: req.body.email, role: req.body.role, roleLabel: 'Finance' }]) })],
+    ]);
+    await render(adminApp(), { path: '/admin/admins' });
+    await waitFor(() => text().includes('Add an admin'));
+    await type(byLabel('Email'), 'priya@cpse.test');
+    await type(byLabel('Role') as HTMLSelectElement, 'finance');
+    await click(byText('button', 'Add admin'));
+    await waitFor(() => text().includes('priya@cpse.test is now an admin.'));
+    expect(sent.find((r) => r.method === 'POST')!.body).toEqual({ email: 'priya@cpse.test', role: 'finance' });
+  });
+});

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { validate } from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth, requireCustomer } from '../../middleware/requireAuth.js';
-import { requireAdmin } from '../../middleware/requireAdmin.js';
+import { requireAdmin, requirePermission } from '../../middleware/requireAdmin.js';
 import { respond, respondPage, pageQuery, uuid } from '../../lib/merchantRoute.js';
 import { SHOP_CATEGORIES } from '../merchantStores/merchantStore.schemas.js';
 import * as rewards from './rewards.service.js';
@@ -35,15 +35,17 @@ meRewardsRouter.get(
 
 export const adminRewardsRouter = Router();
 const admin = [requireAuth, requireAdmin];
+const may = (permission) => requirePermission(permission);
 const customerParams = z.object({ customerId: uuid('customer') }).strict();
 const reason = (what) => z.string().trim().min(3, `Say why ${what} (3 characters or more).`).max(300);
 
-adminRewardsRouter.get('/settings', ...admin, respond(async () => ({ settings: await rewards.getSettings() })));
+adminRewardsRouter.get('/settings', ...admin, may('rewards.view'), respond(async () => ({ settings: await rewards.getSettings() })));
 
 adminRewardsRouter.put(
   '/settings',
   writeLimiter,
   ...admin,
+  may('rewards.configure'),
   validate({
     body: z
       .object({
@@ -65,11 +67,12 @@ adminRewardsRouter.put(
   respond(async (req) => ({ settings: await rewards.updateSettings(req.admin, req.body) })),
 );
 
-adminRewardsRouter.get('/summary', ...admin, respond(async () => ({ summary: await rewards.summary() })));
+adminRewardsRouter.get('/summary', ...admin, may('rewards.view'), respond(async () => ({ summary: await rewards.summary() })));
 
 adminRewardsRouter.get(
   '/wallets',
   ...admin,
+  may('rewards.view'),
   validate({ query: pageQuery({ search: z.string().trim().min(1).max(100).optional() }, { maxLimit: 50 }) }),
   respondPage(async (req) => {
     const { wallets, total } = await rewards.listWallets(req.query);
@@ -82,6 +85,7 @@ adminRewardsRouter.get(
   requireAuth,
   validate({ params: customerParams, query: pageQuery({}, { maxLimit: 100 }) }),
   requireAdmin,
+  may('rewards.view'),
   respondPage(async (req) => {
     const { entries, total, ...rest } = await rewards.walletDetail(req.params.customerId, req.query);
     return { data: { ...rest, entries }, total };
@@ -94,6 +98,7 @@ adminRewardsRouter.post(
   requireAuth,
   validate({ params: customerParams }),
   requireAdmin,
+  may('rewards.adjust'),
   validate({
     body: z
       .object({
@@ -112,6 +117,7 @@ adminRewardsRouter.post(
   requireAuth,
   validate({ params: customerParams }),
   requireAdmin,
+  may('rewards.adjust'),
   validate({ body: z.object({ reason: reason('redemption is suspended') }).strict() }),
   respond(async (req) => rewards.setRedemptionSuspended(req.admin, req.params.customerId, { suspended: true, reason: req.body.reason })),
 );
@@ -122,6 +128,7 @@ adminRewardsRouter.post(
   requireAuth,
   validate({ params: customerParams }),
   requireAdmin,
+  may('rewards.adjust'),
   validate({ body: z.object({ reason: reason('redemption is allowed again') }).strict() }),
   respond(async (req) => rewards.setRedemptionSuspended(req.admin, req.params.customerId, { suspended: false, reason: req.body.reason })),
 );

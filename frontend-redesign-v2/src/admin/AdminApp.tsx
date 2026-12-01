@@ -29,6 +29,25 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 
 const AdminContext = createContext<AdminMe | null>(null);
 const useAdmin = () => useContext(AdminContext)!;
+/** What this admin's role allows (migration 0051). The server checks again; this only hides what would be refused. */
+const useCan = () => {
+  const admin = useAdmin();
+  return (permission: string) => !admin.permissions || admin.permissions.includes(permission);
+};
+const PAGE_PERMISSION: Record<string, string> = {
+  '/admin/overview': 'overview.view', '/admin/verifications': 'stores.review', '/admin/stores': 'stores.view', '/admin/accounts': 'accounts.view',
+  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
+};
+const allowed = (admin: AdminMe) => (item: { to: string }) => !admin.permissions || admin.permissions.includes(PAGE_PERMISSION[item.to] ?? '');
+
+/** A page this role may not open: say so, instead of a page of refused requests. */
+function Gate({ permission, children }: { permission: string; children: ReactNode }) {
+  const admin = useAdmin();
+  if (admin.permissions && !admin.permissions.includes(permission)) {
+    return <EmptyState icon={<IconUser size={32} />} title="Not part of your role" description={`Your role (${admin.roleLabel ?? admin.role}) cannot open this page. Ask a super admin if you need it.`} />;
+  }
+  return <>{children}</>;
+}
 
 const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/overview', label: 'Overview', icon: <IconDashboard size={18} /> },
@@ -37,6 +56,7 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/accounts', label: 'Accounts', icon: <IconUser size={18} /> },
   { to: '/admin/support', label: 'Escalated support', icon: <IconClipboard size={18} /> },
   { to: '/admin/rewards', label: 'Rewards', icon: <IconTag size={18} /> },
+  { to: '/admin/admins', label: 'Admins', icon: <IconUser size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <IconHistory size={18} /> },
 ];
 
@@ -50,6 +70,7 @@ const MORE_NAV = [
   { to: '/admin/accounts', label: 'Accounts', icon: <UserRound size={18} /> },
   { to: '/admin/support', label: 'Escalated support', icon: <MessageSquareWarning size={18} /> },
   { to: '/admin/rewards', label: 'Rewards', icon: <Coins size={18} /> },
+  { to: '/admin/admins', label: 'Admins', icon: <UserRound size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <History size={18} /> },
 ];
 
@@ -119,6 +140,9 @@ export default function AdminApp() {
   if (me.isLoading) return <AdminLoadingSkeleton fullPage />;
   if (me.error || !me.data) return <div className="admin-loading"><ErrorState error={me.error} onRetry={() => me.refetch()} /></div>;
   const admin = me.data.admin;
+  const nav = NAV.filter(allowed(admin));
+  const mobileNav = MOBILE_NAV.filter(allowed(admin));
+  const moreNav = MORE_NAV.filter(allowed(admin));
 
   return (
     <AdminContext.Provider value={admin}>
@@ -129,14 +153,14 @@ export default function AdminApp() {
             <Logo tone="ink" suffix="Admin" />
           </div>
           <nav className="admin-v2__nav" aria-label="Admin">
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <NavLink key={item.to} to={item.to} className={({ isActive }) => `admin-v2__link${isActive ? ' is-active' : ''}`}>
                 {item.icon}<span>{item.label}</span>
               </NavLink>
             ))}
           </nav>
           <div className="admin-v2__me">
-            <span className="admin-v2__email" title={admin.email}>{admin.email}</span>
+            <span className="admin-v2__email" title={admin.email}>{admin.email}{admin.roleLabel ? ` · ${admin.roleLabel}` : ''}</span>
             <button type="button" className="admin-v2__signout" onClick={signOut}><IconLogOut size={16} /> Sign out</button>
           </div>
         </aside>
@@ -148,30 +172,31 @@ export default function AdminApp() {
         <main className="admin__main" id="main">
           <div className="admin__content">
             <Routes>
-              <Route path="overview" element={<OverviewPage />} />
-              <Route path="verifications" element={<VerificationQueue />} />
-              <Route path="stores" element={<StoresPage />} />
-              <Route path="accounts" element={<AccountsPage />} />
-              <Route path="support" element={<SupportQueue />} />
-              <Route path="rewards" element={<RewardsPage />} />
-              <Route path="log" element={<LogPage />} />
-              <Route path="*" element={<Navigate to="/admin/overview" replace />} />
+              <Route path="overview" element={<Gate permission="overview.view"><OverviewPage /></Gate>} />
+              <Route path="verifications" element={<Gate permission="stores.review"><VerificationQueue /></Gate>} />
+              <Route path="stores" element={<Gate permission="stores.view"><StoresPage /></Gate>} />
+              <Route path="accounts" element={<Gate permission="accounts.view"><AccountsPage /></Gate>} />
+              <Route path="support" element={<Gate permission="support.handle"><SupportQueue /></Gate>} />
+              <Route path="rewards" element={<Gate permission="rewards.view"><RewardsPage /></Gate>} />
+              <Route path="admins" element={<Gate permission="admins.manage"><AdminsPage /></Gate>} />
+              <Route path="log" element={<Gate permission="log.view"><LogPage /></Gate>} />
+              <Route path="*" element={<Navigate to={nav[0]?.to ?? '/admin/overview'} replace />} />
             </Routes>
           </div>
         </main>
         <nav className="admin-v2__mobile-nav" aria-label="Admin navigation">
-          {MOBILE_NAV.map((item) => (
+          {mobileNav.map((item) => (
             <NavLink key={item.to} to={item.to} className={({ isActive }) => `admin-v2__mobile-tab${isActive ? ' is-active' : ''}`}>
               <span className="admin-v2__mobile-tab-icon">{item.icon}</span><span>{item.label}</span>
             </NavLink>
           ))}
           <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-            <DropdownMenuTrigger className={`admin-v2__mobile-tab${MORE_NAV.some((item) => pathname === `/v2${item.to}` || pathname.startsWith(`/v2${item.to}/`)) ? ' is-active' : ''}`} aria-label="More admin pages" aria-haspopup="menu">
+            <DropdownMenuTrigger className={`admin-v2__mobile-tab${moreNav.some((item) => pathname === `/v2${item.to}` || pathname.startsWith(`/v2${item.to}/`)) ? ' is-active' : ''}`} aria-label="More admin pages" aria-haspopup="menu">
               <span className="admin-v2__mobile-tab-icon"><LayoutGrid size={20} /></span><span>More</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="admin-v2__more-menu">
               <DropdownMenuLabel>More admin pages</DropdownMenuLabel>
-              {MORE_NAV.map((item) => (
+              {moreNav.map((item) => (
                 <DropdownMenuItem key={item.to} onSelect={() => { setMoreOpen(false); navigate(item.to); }}>
                   {item.icon}<span>{item.label}</span>
                 </DropdownMenuItem>
@@ -557,6 +582,7 @@ function StoresPage() {
 const MISSING_LABELS: Record<string, string> = { address: 'address', phone: 'phone', openingHours: 'opening hours', fulfilment: 'pickup or delivery', verification: 'verification' };
 
 function StoreModal({ storeId, onClose }: { storeId: string; onClose: () => void }) {
+  const can = useCan();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [reviewing, setReviewing] = useState(false);
@@ -587,8 +613,8 @@ function StoreModal({ storeId, onClose }: { storeId: string; onClose: () => void
             <dt>Orders</dt><dd>{d.counts.orders} ({d.counts.ordersLast30Days} in the last 30 days)</dd>
             {!d.store.isPublished && <><dt>Before it can go live</dt><dd>{d.store.missingForPublish.length ? d.store.missingForPublish.map((m) => MISSING_LABELS[m] ?? m).join(', ') : 'Nothing — the owner can publish'}</dd></>}
           </dl>
-          <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewing(true)}>Open verification</button></div>
-          {d.store.isPublished && (
+          {can('stores.review') && <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewing(true)}>Open verification</button></div>}
+          {d.store.isPublished && can('stores.unpublish') && (
             <ReasonForm id="st-down" label="Take this store off CPSE — customers stop seeing it; open orders carry on; the owner sees your reason" placeholder="e.g. Selling items that are not allowed."
               submitLabel="Take off CPSE" busy={unpublish.isPending} onSubmit={(reason) => unpublish.mutate(reason)} />
           )}
@@ -657,6 +683,7 @@ function AccountsPage() {
 }
 
 function AccountModal({ accountId, onClose }: { accountId: string; onClose: () => void }) {
+  const can = useCan();
   const me = useAdmin();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -691,7 +718,7 @@ function AccountModal({ accountId, onClose }: { accountId: string; onClose: () =
               ))}</ul>
             </section>
           )}
-          {d.account.type !== 'admin' && d.account.id !== me.id && (
+          {d.account.type !== 'admin' && d.account.id !== me.id && can('accounts.suspend') && (
             d.account.isSuspended
               ? <ReasonForm id="ac-reinstate" label="Reinstate — why is this account allowed back?" submitLabel="Reinstate account" danger={false} busy={change.isPending} onSubmit={(reason) => change.mutate({ suspend: false, reason })} />
               : <ReasonForm id="ac-suspend" label={`Suspend — the account is signed out and cannot sign in${d.account.type === 'merchant' ? '; its stores stay as they are (take them off separately if needed)' : ''}. The person sees your reason.`}
@@ -827,6 +854,7 @@ function RewardsPage() {
 const blankable = (value: string) => (value.trim() === '' ? null : Number(value));
 
 function RewardRules() {
+  const can = useCan();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const settings = useQuery({ queryKey: ['admin-reward-settings'], queryFn: () => adminApi.rewardSettings() });
@@ -948,10 +976,12 @@ function RewardRules() {
               })}
             </div>
           </fieldset>
-          <div className="rewards-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setForm(null)} disabled={save.isPending}>Undo changes</button>
-            <button type="submit" className="btn btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save rules'}</button>
-          </div>
+          {can('rewards.configure') ? (
+            <div className="rewards-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setForm(null)} disabled={save.isPending}>Undo changes</button>
+              <button type="submit" className="btn btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save rules'}</button>
+            </div>
+          ) : <p className="tiny">Your role can see the rules but not change them.</p>}
           <p className="tiny">Every change is recorded in the activity log with the old and new values.</p>
         </form>
       </section>
@@ -999,6 +1029,7 @@ function RewardWallets() {
 }
 
 function WalletModal({ customerId, onClose }: { customerId: string; onClose: () => void }) {
+  const can = useCan();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ['admin-reward-wallet', customerId], queryFn: () => adminApi.rewardWallet(customerId) });
@@ -1040,6 +1071,7 @@ function WalletModal({ customerId, onClose }: { customerId: string; onClose: () 
             ))}
           </div>
 
+          {can('rewards.adjust') && <>
           <form className="admin-reason" onSubmit={(e) => { e.preventDefault(); if (valid) adjust.mutate(); }}>
             <span className="input-label">Add or remove coins (usable balance)</span>
             <div className="rewards-adjust">
@@ -1059,6 +1091,7 @@ function WalletModal({ customerId, onClose }: { customerId: string; onClose: () 
           {d.wallet.redemptionSuspended
             ? <ReasonForm id="rw-reinstate" label="Allow using coins again — why?" submitLabel="Allow using coins" danger={false} busy={suspension.isPending} onSubmit={(why) => suspension.mutate({ suspend: false, why })} />
             : <ReasonForm id="rw-suspend" label="Pause using coins (they still earn). Use when fraud is suspected." submitLabel="Pause using coins" busy={suspension.isPending} onSubmit={(why) => suspension.mutate({ suspend: true, why })} />}
+          </>}
 
           <section>
             <h3 className="admin-section-title">History</h3>
@@ -1075,6 +1108,111 @@ function WalletModal({ customerId, onClose }: { customerId: string; onClose: () 
           </section>
         </div>
       )}
+    </Modal>
+  );
+}
+
+// ── Admins (super admins only) ──────────────────────────────────────────────
+
+function AdminsPage() {
+  const me = useAdmin();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const query = useQuery({ queryKey: ['admin-team'], queryFn: () => adminApi.team() });
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState('support');
+  const [editing, setEditing] = useState<string | null>(null);
+  const done = (message: string) => (data: Awaited<ReturnType<typeof adminApi.team>>) => {
+    queryClient.setQueryData(['admin-team'], data);
+    queryClient.invalidateQueries({ queryKey: ['admin-log'] });
+    showToast(message, 'success');
+  };
+  const add = useMutation({
+    mutationFn: () => adminApi.addAdmin(email.trim(), role),
+    onSuccess: (data) => { done(`${email.trim()} is now an admin.`)(data); setEmail(''); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const t = query.data;
+  const editingRow = t?.admins.find((a) => a.id === editing) ?? null;
+  return (
+    <div>
+      <PageHeader title="Admins" subtitle="Who can use this portal, and what each role allows. Every change is logged." />
+      {query.isLoading ? <Spinner large /> : query.error || !t ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : (
+        <div className="stack">
+          <div className="table-container table-scroll">
+            <table className="table">
+              <thead><tr><th>Admin</th><th>Role</th><th>Since</th><th /></tr></thead>
+              <tbody>{t.admins.map((a) => (
+                <tr key={a.id}>
+                  <td>{a.fullName ?? '—'}<div className="tiny">{a.email}</div></td>
+                  <td><span className="badge badge-neutral">{a.roleLabel}</span></td>
+                  <td className="tiny">{formatDateTime(a.since)}</td>
+                  <td>{a.id === me.id ? <span className="tiny">You</span> : <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(a.id)}>Change</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+
+          <form className="card admin-reason" onSubmit={(e) => { e.preventDefault(); if (email.trim()) add.mutate(); }}>
+            <h2 className="admin-section-title">Add an admin</h2>
+            <p className="tiny">They need their own CPSE account (signed up in the customer app), not a shop account.</p>
+            <div className="rewards-adjust">
+              <div className="input-wrapper"><label className="input-label" htmlFor="tm-email">Email</label>
+                <input id="tm-email" type="email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+              <div className="input-wrapper"><label className="input-label" htmlFor="tm-role">Role</label>
+                <select id="tm-role" className="input-field" value={role} onChange={(e) => setRole(e.target.value)}>
+                  {t.roles.map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
+                </select></div>
+            </div>
+            <div><button type="submit" className="btn btn-primary btn-sm" disabled={add.isPending || !email.trim()}>{add.isPending ? 'Adding…' : 'Add admin'}</button></div>
+          </form>
+
+          <section>
+            <h2 className="admin-section-title">What each role can do</h2>
+            <dl className="kv">
+              {t.roles.map((r) => (
+                <div key={r.role} style={{ display: 'contents' }}><dt>{r.label}</dt><dd className="tiny">{r.permissions.join(', ')}</dd></div>
+              ))}
+            </dl>
+          </section>
+        </div>
+      )}
+      {editingRow && t && <TeamMemberModal member={editingRow} roles={t.roles} onClose={() => setEditing(null)} onSaved={(data, message) => { done(message)(data); setEditing(null); }} />}
+    </div>
+  );
+}
+
+function TeamMemberModal({ member, roles, onClose, onSaved }: {
+  member: { id: string; email: string; role: string; roleLabel: string };
+  roles: { role: string; label: string }[];
+  onClose: () => void;
+  onSaved: (data: Awaited<ReturnType<typeof adminApi.team>>, message: string) => void;
+}) {
+  const { showToast } = useToast();
+  const [role, setRole] = useState(member.role);
+  const change = useMutation({
+    mutationFn: (reason: string) => adminApi.changeAdminRole(member.id, role, reason),
+    onSuccess: (data) => onSaved(data, `${member.email} is now ${roles.find((r) => r.role === role)?.label ?? role}.`),
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const remove = useMutation({
+    mutationFn: (reason: string) => adminApi.removeAdmin(member.id, reason),
+    onSuccess: (data) => onSaved(data, `${member.email} is no longer an admin.`),
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  return (
+    <Modal title={member.email} onClose={onClose} busy={change.isPending || remove.isPending}>
+      <div className="stack">
+        <div className="input-wrapper"><label className="input-label" htmlFor="tm-new-role">Role</label>
+          <select id="tm-new-role" className="input-field" value={role} onChange={(e) => setRole(e.target.value)}>
+            {roles.map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
+          </select></div>
+        {role !== member.role && (
+          <ReasonForm id="tm-change" label={`Change ${member.roleLabel} → ${roles.find((r) => r.role === role)?.label} — why?`} submitLabel="Change role" danger={false}
+            busy={change.isPending} onSubmit={(reason) => change.mutate(reason)} />
+        )}
+        <ReasonForm id="tm-remove" label="Remove as admin — they can no longer use this portal. Why?" submitLabel="Remove admin" busy={remove.isPending} onSubmit={(reason) => remove.mutate(reason)} />
+      </div>
     </Modal>
   );
 }

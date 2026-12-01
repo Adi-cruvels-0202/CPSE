@@ -6,7 +6,7 @@ import { http } from '../src/api/client';
 import { writeSession } from '../src/lib/session';
 import {
   refundApi, substitutionApi, inboxApi, verificationApi, khataApi, catalogueOpsApi, purchaseApi,
-  crmApi, loyaltyApi, couponApi, offerApi, messagingApi, automationApi, intelligenceApi,
+  crmApi, loyaltyApi, couponApi, offerApi, storeCoinsApi, messagingApi, automationApi, intelligenceApi,
 } from '../src/api/ops';
 import { inventoryApi } from '../src/api/endpoints';
 import { adminApi, adminHttp, writeAdminSession } from '../src/admin/adminApi';
@@ -107,6 +107,8 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ['loyalty.createReward', () => loyaltyApi.createReward(S, { name: 'x' })],
   ['loyalty.updateReward', () => loyaltyApi.updateReward(S, ID, { isActive: false })],
   ['loyalty.members', () => loyaltyApi.members(S)],
+  ['storeCoins.get', () => storeCoinsApi.get(S)],
+  ['storeCoins.save', () => storeCoinsApi.save(S, { acceptsCoins: false })],
   ['coupons.list', () => couponApi.list(S)],
   ['coupons.create', () => couponApi.create(S, { code: 'X' })],
   ['coupons.update', () => couponApi.update(S, ID, { isActive: false })],
@@ -155,7 +157,7 @@ describe('merchant operations client ↔ backend docs/API.md', () => {
   });
 
   it('covers every function the module exports', () => {
-    const modules = { refundApi, substitutionApi, inboxApi, verificationApi, khataApi, catalogueOpsApi, purchaseApi, crmApi, loyaltyApi, couponApi, offerApi, messagingApi, automationApi, intelligenceApi };
+    const modules = { refundApi, substitutionApi, inboxApi, verificationApi, khataApi, catalogueOpsApi, purchaseApi, crmApi, loyaltyApi, couponApi, offerApi, storeCoinsApi, messagingApi, automationApi, intelligenceApi };
     const total = Object.values(modules).reduce((n, m) => n + Object.keys(m).length, 0);
     expect(CALLS).toHaveLength(total);
   });

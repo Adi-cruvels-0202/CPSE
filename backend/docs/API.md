@@ -140,6 +140,9 @@ refused for a reason the customer can act on":
 | `VARIANT_REQUIRED` | Added a product that has several options without saying which |
 | `PAYMENT_METHOD_UNAVAILABLE` | The store does not take that payment method. `details.accepts` says what it does take |
 | `INVALID_REWARD_SETTINGS` | Reward settings that cannot go together, e.g. a milestone count without a bonus |
+| `COINS_UNAVAILABLE` | CPSE coins cannot be used on this order (programme off, shop not taking part, paused, …); `coins.reason` in the quote says which |
+| `BELOW_MIN_REDEEM_COINS` / `ABOVE_MAX_REDEEM_COINS` | Outside the coins allowed on this order; `maxRedeemableCoins` is given |
+| `INSUFFICIENT_COINS` | More coins than the wallet holds (also when another checkout spent them first) |
 | `BAD_QUANTITY` | Marking an order line short with a quantity that is not below what was ordered |
 | `NOT_TRACKED` | A stock movement on a product whose stock is not counted (`trackInventory: false`) |
 | `BELOW_RESERVED` | A stock count lower than what open orders hold. `details.reservedQuantity` |
@@ -939,7 +942,37 @@ key, so a replayed event never credits twice.
 | `POST /admin/rewards/wallets/:customerId/suspend` | Bearer, admin. `{ reason }`. Stops redemption (earning carries on). Already suspended: **409**. Logged. |
 | `POST /admin/rewards/wallets/:customerId/reinstate` | Bearer, admin. `{ reason }`. Not suspended: **409**. Logged. |
 
-The customer order (`GET /orders/:id`) carries `coins: { earned, reversed } | null`.
+The customer order (`GET /orders/:id`) carries `coins: { earned, reversed, used?, usedDiscountPaise? } | null`.
+
+**Spending coins at checkout (migration 0052).** `POST /checkout/quote`,
+`POST /orders`, `POST /checkout/group/quote` and `POST /orders/group` (per
+shop) take `redeemCoins`. Every quote carries `coins: { availableCoins,
+maxRedeemableCoins, coinValuePaise, coinsUsed, discountPaise, canUse, reason }`
+(`reason`: `programme_off`, `suspended`, `shop_not_participating`,
+`shop_type_excluded`, `not_with_coupons`, `below_min_order`, `no_coins`,
+`below_min_redeem`, `unavailable`). The discount is `coins × coinValuePaise`
+on the items after any coupon and shop points, at most the tightest of: what
+the wallet holds, `maxRedeemPercent` of the items, `maxRedeemCoinsPerOrder`,
+`maxRedeemPaisePerOrder`; at least `minRedeemCoins`; only from
+`minOrderPaiseToRedeem`; with a coupon only if `coinsStackWithCoupons`.
+The coins are taken in the same transaction as the order
+(`create_order_with_coins`, `create_checkout_group_with_coins`): if another
+checkout spent them meanwhile, nothing is placed (**422 `INSUFFICIENT_COINS`**).
+A multi-shop checkout may not use more coins in total than the wallet holds.
+A cancelled or rejected order gives its coins back. Each redemption records
+who pays for the discount (`reward_funding_records`: platform / shop share).
+If the coin lookup itself fails, checkout carries on without coins.
+
+Admin settings add `redemptionEnabled` (off by default), `minRedeemCoins`,
+`maxRedeemPercent` (0–100, default 20), `maxRedeemCoinsPerOrder`,
+`maxRedeemPaisePerOrder`, `minOrderPaiseToRedeem`, `coinsStackWithCoupons`.
+
+| | |
+|---|---|
+| `GET /merchant/stores/:storeId/rewards` | Bearer, merchant. Paged. `{ participation: { acceptsCoins, merchantFundedPercent, programmeOn }, redemptions: [{ order: { id, orderNumber }, coins, discountPaise, paidByPlatformPaise, paidByShopPaise, status, at }] }`. A shop accepts coins unless it opts out; the platform pays for the discount unless a share is agreed. |
+| `PUT /merchant/stores/:storeId/rewards` | Bearer, merchant. `{ acceptsCoins }`. |
+
+The merchant order carries `coins: { used, discountPaise } | null`.
 
 ### Platform admin portal
 

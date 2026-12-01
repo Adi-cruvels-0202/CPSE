@@ -6,6 +6,7 @@ import { endpoints } from "@/lib/cpse/endpoints";
 import { cpse, useAllCarts } from "@/customer/hooks";
 import { RequireAuth } from "@/customer/RequireAuth";
 import { AddressForm } from "@/customer/components/AddressForm";
+import { CoinsChoice, clampCoins } from "@/customer/components/CoinsChoice";
 import { formatPaise } from "@/lib/cpse/money";
 import { ErrorState, InlineError, Skel } from "@/components/cpse/States";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ function GroupCheckout() {
   const [substitution, setSubstitution] = useState("contact_me");
   const [couponDrafts, setCouponDrafts] = useState<Record<string, string>>({});
   const [couponCodes, setCouponCodes] = useState<Record<string, string>>({});
+  const [coinRequests, setCoinRequests] = useState<Record<string, number>>({});
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState<any>(null);
   const idempotencyKey = useMemo(() => globalThis.crypto?.randomUUID?.() ?? `cpse-${Date.now()}-${Math.random()}`, []);
@@ -54,7 +56,7 @@ function GroupCheckout() {
     if (value) setSubstitution(value);
   }, [preferences.data]);
 
-  const selections = carts.map(({ cart }: any) => ({ storeId: cart.storeId, fulfilmentMode: modes[cart.storeId], ...(couponCodes[cart.storeId] ? { couponCode: couponCodes[cart.storeId] } : {}) }));
+  const selections = carts.map(({ cart }: any) => ({ storeId: cart.storeId, fulfilmentMode: modes[cart.storeId], ...(couponCodes[cart.storeId] ? { couponCode: couponCodes[cart.storeId] } : {}), ...(coinRequests[cart.storeId] > 0 ? { redeemCoins: coinRequests[cart.storeId] } : {}) }));
   const needsAddress = selections.some((shop: any) => shop.fulfilmentMode === "delivery");
   const readyToQuote = carts.length > 1 && selections.every((shop: any) => Boolean(shop.fulfilmentMode)) && (!needsAddress || Boolean(addressId));
   const quote = useQuery({
@@ -63,6 +65,28 @@ function GroupCheckout() {
     enabled: readyToQuote,
   });
   const q = quote.data?.quote;
+  // Coins come from one wallet: keep each shop's request within what its quote
+  // allows, and drop any request for a shop where coins cannot be used.
+  useEffect(() => {
+    if (!q?.shops) return;
+    let changed = false;
+    const next: Record<string, number> = { ...coinRequests };
+    for (const shop of q.shops) {
+      const want = coinRequests[shop.storeId] ?? 0;
+      const allowed = clampCoins(shop.coins, want);
+      if (allowed !== want) { next[shop.storeId] = allowed; changed = true; }
+    }
+    if (changed) setCoinRequests(next);
+  }, [q, coinRequests]);
+  const coinsFor = (storeId: string) => q?.shops?.find((shop: any) => shop.storeId === storeId)?.coins ?? null;
+  const toggleCoins = (storeId: string, wanted: number) => {
+    setCoinRequests((current) => {
+      if (wanted === 0) return { ...current, [storeId]: 0 };
+      const wallet = coinsFor(storeId)?.availableCoins ?? 0;
+      const others = Object.entries(current).reduce((sum, [id, n]) => (id === storeId ? sum : sum + n), 0);
+      return { ...current, [storeId]: Math.max(0, Math.min(wanted, wallet - others)) };
+    });
+  };
   useEffect(() => {
     if (q?.paymentMethods?.length && !q.paymentMethods.some((method: any) => method.code === paymentMethod)) setPaymentMethod(q.paymentMethods[0].code);
   }, [q, paymentMethod]);
@@ -80,7 +104,7 @@ function GroupCheckout() {
     setError(null);
     try {
       const { data } = await endpoints.orders.createGroup({
-        shops: q.shops.map((shop: any) => ({ storeId: shop.storeId, fulfilmentMode: shop.fulfilmentMode, expectedTotalPaise: shop.totals.totalPaise, ...(couponCodes[shop.storeId] ? { couponCode: couponCodes[shop.storeId] } : {}) })),
+        shops: q.shops.map((shop: any) => ({ storeId: shop.storeId, fulfilmentMode: shop.fulfilmentMode, expectedTotalPaise: shop.totals.totalPaise, ...(couponCodes[shop.storeId] ? { couponCode: couponCodes[shop.storeId] } : {}), ...(coinRequests[shop.storeId] > 0 ? { redeemCoins: coinRequests[shop.storeId] } : {}) })),
         ...(needsAddress ? { addressId } : {}), paymentMethod,
         ...(note.trim() ? { customerNote: note.trim() } : {}),
         ...(substitution ? { substitutionPreference: substitution } : {}),
@@ -119,6 +143,7 @@ function GroupCheckout() {
             })}
           </div>
           {couponCodes[cart.storeId] ? <p className="mt-3 flex items-center justify-between rounded-xl bg-success-soft px-3 py-2 text-sm"><span className="flex items-center gap-2"><Tag className="h-4 w-4 text-success" /> Coupon <strong>{couponCodes[cart.storeId]}</strong></span><button type="button" onClick={() => setCouponCodes((current) => { const next = { ...current }; delete next[cart.storeId]; return next; })} aria-label={`Remove ${cart.storeName} coupon`} className="rounded-full p-1 hover:bg-card"><X className="h-4 w-4" /></button></p> : <form className="mt-3 flex gap-2" onSubmit={(event) => { event.preventDefault(); const code = couponDrafts[cart.storeId]?.trim().toUpperCase(); if (code) setCouponCodes((current) => ({ ...current, [cart.storeId]: code })); }}><input value={couponDrafts[cart.storeId] ?? ""} onChange={(event) => setCouponDrafts((current) => ({ ...current, [cart.storeId]: event.target.value }))} placeholder={`Coupon for ${cart.storeName}`} aria-label={`Coupon code for ${cart.storeName}`} className="h-10 min-w-0 flex-1 rounded-full border border-input bg-paper px-4 text-sm uppercase outline-none focus:border-border-strong" /><Button type="submit" variant="outline" size="sm" className="h-10">Apply</Button></form>}
+          <div className="mt-3"><CoinsChoice coins={coinsFor(cart.storeId)} redeemCoins={coinRequests[cart.storeId] ?? 0} onChange={(n) => toggleCoins(cart.storeId, n)} disabled={placing} label={`Use CPSE coins at ${cart.storeName}`} /></div>
           {q?.shops?.find((item: any) => item.storeId === cart.storeId)?.warnings?.map((warning: any, index: number) => <p key={index} className="mt-2 text-xs text-muted-foreground">{warning.message}</p>)}
         </section>)}
 
@@ -135,7 +160,7 @@ function GroupCheckout() {
         </section>
       </div>
 
-      <aside className="lg:sticky lg:top-28"><div className="surface p-5"><h2 className="text-lg font-bold">Combined total</h2>{q?.totals ? <div className="mt-4 space-y-2 text-sm"><div className="flex justify-between"><span className="text-muted-foreground">Items</span><span>{formatPaise(q.totals.subtotalPaise)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">Discounts</span><span>−{formatPaise(q.totals.discountPaise)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">Delivery</span><span>{formatPaise(q.totals.deliveryFeePaise)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">Tax</span><span>{formatPaise(q.totals.taxPaise)}</span></div><div className="flex justify-between border-t border-dashed pt-3 text-base font-extrabold"><span>Total · one payment</span><span className="numeric">{formatPaise(q.totals.totalPaise)}</span></div></div> : <p className="mt-3 text-sm text-muted-foreground">Choose pickup or delivery for each shop to see your total.</p>}
+      <aside className="lg:sticky lg:top-28"><div className="surface p-5"><h2 className="text-lg font-bold">Combined total</h2>{q?.totals ? <div className="mt-4 space-y-2 text-sm"><div className="flex justify-between"><span className="text-muted-foreground">Items</span><span>{formatPaise(q.totals.subtotalPaise)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">Discounts</span><span>−{formatPaise(q.totals.discountPaise)}</span></div>{q.coinsUsed > 0 ? <p className="text-xs text-muted-foreground">Includes {q.coinsUsed} CPSE coins.</p> : null}<div className="flex justify-between"><span className="text-muted-foreground">Delivery</span><span>{formatPaise(q.totals.deliveryFeePaise)}</span></div><div className="flex justify-between"><span className="text-muted-foreground">Tax</span><span>{formatPaise(q.totals.taxPaise)}</span></div><div className="flex justify-between border-t border-dashed pt-3 text-base font-extrabold"><span>Total · one payment</span><span className="numeric">{formatPaise(q.totals.totalPaise)}</span></div></div> : <p className="mt-3 text-sm text-muted-foreground">Choose pickup or delivery for each shop to see your total.</p>}
           {q?.blockers?.length ? <ul className="mt-3 space-y-1 text-xs text-destructive">{q.blockers.map((item: any, index: number) => <li key={index}>{item.storeName}: {item.message}</li>)}</ul> : null}
           <InlineError error={error} className="mt-3" />
           <Button size="lg" className="mt-5 w-full" disabled={!q?.canPlaceOrder || !q?.paymentMethods?.some((method: any) => method.code === paymentMethod) || placing || addingAddress} onClick={() => void place()}>{placing ? <Loader2 className="animate-spin" /> : null}{placing ? "Placing shop orders…" : paymentMethod === "online" ? `Pay ${formatPaise(q?.totals?.totalPaise ?? 0)} once` : "Place shop orders"}</Button>

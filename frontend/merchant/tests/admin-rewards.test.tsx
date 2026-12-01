@@ -11,7 +11,8 @@ const META = (total: number) => ({ page: 1, limit: 20, total, totalPages: 1, has
 
 const settings = (over: Record<string, unknown> = {}) => ({
   isActive: false, earnCoinsPer100: 2, coinValuePaise: 20, minOrderPaiseToEarn: 0, maxCoinsPerOrder: null, firstOrderBonus: 20,
-  milestoneOrders: null, milestoneBonus: 0, pendingDays: 0, expiryDays: null, excludedShopCategories: [], updatedAt: '2026-12-01T00:00:00Z', ...over,
+  milestoneOrders: null, milestoneBonus: 0, pendingDays: 0, expiryDays: null, excludedShopCategories: [], updatedAt: '2026-12-01T00:00:00Z',
+  redemptionEnabled: false, minRedeemCoins: 0, maxRedeemPercent: 20, maxRedeemCoinsPerOrder: null, maxRedeemPaisePerOrder: null, minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true, ...over,
 });
 const summary = { isActive: false, coinValuePaise: 20, issued: 120, adjustedIn: 10, adjustedOut: 0, reversed: 4, expired: 6, redeemed: 0, outstanding: 120, liabilityPaise: 2400, wallets: 3 };
 const wallet = (over: Record<string, unknown> = {}) => ({
@@ -52,11 +53,15 @@ describe('admin rewards', () => {
     await type(byLabel('Milestone bonus (coins)'), '50');
     await type(byLabel('Coins expire after (days)'), '365');
     await click(byLabel('Pharmacy / Chemist'));
+    await click(byLabel(/Customers can use coins/));
+    await type(byLabel('Biggest coin discount on one order (₹)'), '50');
     await click(byText('button', 'Save rules'));
     await waitFor(() => sent.some((r) => r.method === 'PUT'));
     expect(sent.find((r) => r.method === 'PUT')!.body).toEqual({
       isActive: true, earnCoinsPer100: 2, coinValuePaise: 20, minOrderPaiseToEarn: 25000, maxCoinsPerOrder: null, firstOrderBonus: 20,
       milestoneOrders: 5, milestoneBonus: 50, pendingDays: 0, expiryDays: 365, excludedShopCategories: ['pharmacy'],
+      redemptionEnabled: true, minRedeemCoins: 0, maxRedeemPercent: 20, maxRedeemCoinsPerOrder: null, maxRedeemPaisePerOrder: 5000,
+      minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true,
     });
     await waitFor(() => text().includes('Customers earn coins with these rules'));
   });

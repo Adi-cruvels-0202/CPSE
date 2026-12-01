@@ -776,6 +776,13 @@ function RewardRules() {
       pendingDays: String(s.pendingDays),
       expiryDays: s.expiryDays == null ? '' : String(s.expiryDays),
       excluded: s.excludedShopCategories,
+      redemptionEnabled: s.redemptionEnabled,
+      minRedeemCoins: String(s.minRedeemCoins),
+      maxRedeemPercent: String(s.maxRedeemPercent),
+      maxRedeemCoinsPerOrder: s.maxRedeemCoinsPerOrder == null ? '' : String(s.maxRedeemCoinsPerOrder),
+      maxRedeemRupees: s.maxRedeemPaisePerOrder == null ? '' : String(s.maxRedeemPaisePerOrder / 100),
+      minOrderToRedeem: s.minOrderPaiseToRedeem ? String(s.minOrderPaiseToRedeem / 100) : '',
+      coinsStackWithCoupons: s.coinsStackWithCoupons,
     });
   }, [settings.data, form]);
 
@@ -810,6 +817,13 @@ function RewardRules() {
       pendingDays: Number(num('pendingDays')),
       expiryDays: blankable(num('expiryDays')),
       excludedShopCategories: form.excluded as string[],
+      redemptionEnabled: Boolean(form.redemptionEnabled),
+      minRedeemCoins: Number(num('minRedeemCoins') || '0'),
+      maxRedeemPercent: Number(num('maxRedeemPercent') || '0'),
+      maxRedeemCoinsPerOrder: blankable(num('maxRedeemCoinsPerOrder')),
+      maxRedeemPaisePerOrder: num('maxRedeemRupees').trim() === '' ? null : Math.round(Number(num('maxRedeemRupees')) * 100),
+      minOrderPaiseToRedeem: Math.round(Number(num('minOrderToRedeem') || '0') * 100),
+      coinsStackWithCoupons: Boolean(form.coinsStackWithCoupons),
     });
   };
 
@@ -836,6 +850,7 @@ function RewardRules() {
             <Tile label="Worth today (liability)" value={formatPaise(sm.liabilityPaise)} />
             <Tile label="Taken back after refunds" value={sm.reversed} />
             <Tile label="Expired" value={sm.expired} />
+            <Tile label="Used at shops" value={sm.redeemed} />
             <Tile label="Added / removed by admins" value={`+${sm.adjustedIn} / −${sm.adjustedOut}`} />
             <Tile label="Wallets" value={sm.wallets} />
           </div>
@@ -861,8 +876,26 @@ function RewardRules() {
             {field('pendingDays', 'Days before earned coins can be used', 'The return window. 0 = straight away; at most 90.')}
             {field('expiryDays', 'Coins expire after (days)', 'Blank = never. 30 to 3650.')}
           </div>
+          <h3 className="admin-section-title">Spending coins at checkout</h3>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.redemptionEnabled)} onChange={(e) => set('redemptionEnabled', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Customers can use coins for a discount at shops that take part</span>
+          </label>
+          <div className="rewards-grid">
+            {field('maxRedeemPercent', 'Coins can pay for up to (% of the items)', 'After any coupon and shop points. 0–100.')}
+            {field('minRedeemCoins', 'Fewest coins used at a time')}
+            {field('maxRedeemCoinsPerOrder', 'Most coins on one order', 'Blank = no limit.')}
+            {field('maxRedeemRupees', 'Biggest coin discount on one order (₹)', 'Blank = no limit.')}
+            {field('minOrderToRedeem', 'Minimum order to use coins (₹)', 'Blank or 0 = any order.')}
+          </div>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.coinsStackWithCoupons)} onChange={(e) => set('coinsStackWithCoupons', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Coins can be used together with a coupon</span>
+          </label>
           <fieldset className="rewards-exclude">
-            <legend className="input-label">Shop types that do not earn</legend>
+            <legend className="input-label">Shop types that do not earn or take coins</legend>
             <div className="rewards-chips">
               {Object.entries(SHOP_TYPE_LABELS).map(([value, label]) => {
                 const on = (form.excluded as string[]).includes(value);

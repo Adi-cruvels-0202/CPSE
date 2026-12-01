@@ -3,7 +3,7 @@ import { supabaseAdmin } from '../../lib/supabase.js';
 import { env } from '../../config/env.js';
 import { internal, notFound, conflict, unprocessable } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
-import { buildQuote, assertQuotePlaceable, addressSnapshot, storeSnapshot } from '../checkout/checkout.service.js';
+import { buildQuote, assertQuotePlaceable, groupCoinsBlocker, addressSnapshot, storeSnapshot } from '../checkout/checkout.service.js';
 import { toPublicAddress } from '../addresses/address.service.js';
 import { addItem, getCart } from '../cart/cart.service.js';
 import { findActiveStoreById } from '../stores/store.service.js';
@@ -44,7 +44,7 @@ const ORDER_COLUMNS = `
   payment_method, cancelled_by, coupon_code, loyalty_points_redeemed, substitution_preference, address_id, delivery_address, store_snapshot,
   subtotal_paise, discount_paise, delivery_fee_paise, tax_paise, total_paise,
   customer_note, cancellation_reason, idempotency_key,
-  placed_at, completed_at, cancelled_at, created_at, updated_at, items_changed_at
+  placed_at, completed_at, cancelled_at, created_at, updated_at, items_changed_at, coins_redeemed, coin_discount_paise
 `;
 
 const ORDER_ITEM_COLUMNS = `
@@ -166,7 +166,11 @@ export async function createOrder(customerId, input, { idempotencyKey = null } =
       : null,
   };
 
-  const { data, error } = await supabaseAdmin.rpc('create_order', { payload });
+  // With coins, the order and the coins are taken in one transaction (0052).
+  const coins = quote._internal.coins;
+  const { data, error } = coins?.coinsUsed > 0
+    ? await supabaseAdmin.rpc('create_order_with_coins', { payload, p_coins: coins.coinsUsed, p_coin_discount_paise: coins.discountPaise })
+    : await supabaseAdmin.rpc('create_order', { payload });
 
   if (error) throw translateCreateError(error);
 
@@ -207,7 +211,10 @@ export async function createCheckoutGroup(customerId, input, { idempotencyKey })
     ...(shop.fulfilmentMode === 'delivery' && input.addressId ? { addressId: input.addressId } : {}),
     ...(shop.couponCode ? { couponCode: shop.couponCode } : {}),
     ...(shop.redeemPoints ? { redeemPoints: shop.redeemPoints } : {}),
+    ...(shop.redeemCoins ? { redeemCoins: shop.redeemCoins } : {}),
   })));
+  const coinBlocker = await groupCoinsBlocker(customerId, quotes);
+  if (coinBlocker) throw unprocessable(coinBlocker.code, coinBlocker.message);
   for (let index = 0; index < quotes.length; index += 1) {
     assertQuotePlaceable(quotes[index]);
     if (quotes[index]._internal.totals.totalPaise !== input.shops[index].expectedTotalPaise) {
@@ -270,13 +277,18 @@ export async function createCheckoutGroup(customerId, input, { idempotencyKey })
     } });
   }
 
-  const { data, error } = await supabaseAdmin.rpc('create_checkout_group', {
-    payload: {
-      customer_id: customerId, idempotency_key: idempotencyKey,
-      payment_method: input.paymentMethod, total_paise: totalPaise,
-      provider: env.PAYMENT_PROVIDER ?? 'mock', orders,
-    },
-  });
+  const groupPayload = {
+    customer_id: customerId, idempotency_key: idempotencyKey,
+    payment_method: input.paymentMethod, total_paise: totalPaise,
+    provider: env.PAYMENT_PROVIDER ?? 'mock', orders,
+  };
+  // Coins on any shop: orders and coins in one transaction (0052).
+  const coinsByShop = quotes
+    .filter((quote) => quote._internal.coins?.coinsUsed > 0)
+    .map((quote) => ({ store_id: quote._internal.store.id, coins: quote._internal.coins.coinsUsed, discount_paise: quote._internal.coins.discountPaise }));
+  const { data, error } = coinsByShop.length
+    ? await supabaseAdmin.rpc('create_checkout_group_with_coins', { payload: groupPayload, p_coins: coinsByShop })
+    : await supabaseAdmin.rpc('create_checkout_group', { payload: groupPayload });
   if (error) throw translateCreateError(error);
   const result = Array.isArray(data) ? data[0] : data;
   const group = await getCheckoutGroup(customerId, result.checkout_group_id);
@@ -347,6 +359,12 @@ function translateCreateError(error) {
   if (message.includes('COUPON_INVALID:')) {
     const reason = message.split('COUPON_INVALID:')[1]?.split(/\s/)[0];
     return unprocessable('COUPON_INVALID', COUPON_REASON_MESSAGES[reason] ?? 'That coupon can no longer be used.', { reason });
+  }
+  if (message.includes('INSUFFICIENT_COINS')) {
+    return unprocessable('INSUFFICIENT_COINS', 'Your CPSE coins changed — another order may have used them. Please review your order.');
+  }
+  if (message.includes('REDEMPTION_SUSPENDED')) {
+    return unprocessable('COINS_UNAVAILABLE', 'Using coins is paused on your account. Contact CPSE support.');
   }
   if (message.includes('INSUFFICIENT_POINTS')) {
     return unprocessable('INSUFFICIENT_POINTS', 'Your points balance has changed. Please review your order.');
@@ -674,8 +692,10 @@ export async function getOrder(customerId, orderId) {
     row.checkoutGroup = { ...group, orderCount: group.orders.length };
   }
 
-  // CPSE coins this order earned (migration 0050), or null.
-  return { ...toOrderDetail(row, { items, history, payment, refund, adjustments, substitutions }), coins };
+  // CPSE coins this order earned (migration 0050) and used (0052).
+  const used = row.coins_redeemed > 0 ? { used: row.coins_redeemed, usedDiscountPaise: row.coin_discount_paise } : {};
+  const coinInfo = coins || row.coins_redeemed > 0 ? { earned: coins?.earned ?? 0, reversed: coins?.reversed ?? 0, ...used } : null;
+  return { ...toOrderDetail(row, { items, history, payment, refund, adjustments, substitutions }), coins: coinInfo };
 }
 
 // ── Transitions ─────────────────────────────────────────────────────────────

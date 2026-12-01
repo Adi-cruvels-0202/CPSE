@@ -86,7 +86,7 @@ export function CoinsPage() {
             <li>Coins are added when an order is completed; cancelled orders don't earn.</li>
             {programme.minOrderPaiseToEarn > 0 ? <li>On orders of {formatPaise(programme.minOrderPaiseToEarn)} or more.</li> : null}
             {programme.expiryDays ? <li>Coins expire {programme.expiryDays} days after they become usable.</li> : null}
-            <li>100 coins are worth {formatPaise(programme.coinValuePaise * 100)}. Ways to use them are coming soon.</li>
+            <li>100 coins are worth {formatPaise(programme.coinValuePaise * 100)}. Use them at checkout to pay for part of an order, at any shop that accepts them.</li>
           </ul>
         )}
       </section>

@@ -9,6 +9,7 @@ import { formatPaise } from "@/lib/cpse/money";
 import { RequireAuth } from "@/customer/RequireAuth";
 import { cpse, useCart } from "@/customer/hooks";
 import { AddressForm } from "@/customer/components/AddressForm";
+import { CoinsChoice, clampCoins } from "@/customer/components/CoinsChoice";
 import { ErrorState, InlineError, Skel, EmptyState } from "@/components/cpse/States";
 import { Button } from "@/components/ui/button";
 
@@ -93,6 +94,7 @@ function CheckoutPage() {
   const [substitution, setSubstitution] = useState<string | null>(null);
   const [couponDraft, setCouponDraft] = useState("");
   const [couponCode, setCouponCode] = useState<string | null>(null);
+  const [redeemCoins, setRedeemCoins] = useState(0);
   const [placing, setPlacing] = useState(false);
   const [placeError, setPlaceError] = useState<any>(null);
   const idempotencyKey = useMemo(() => globalThis.crypto?.randomUUID?.() ?? `cpse-${Date.now()}-${Math.random()}`, []);
@@ -137,14 +139,21 @@ function CheckoutPage() {
   const needsAddress = mode === "delivery";
   const canQuote = Boolean(mode) && (!needsAddress || Boolean(addressId));
   const quote = useQuery({
-    queryKey: ["quote", storeId, mode, needsAddress ? addressId : null, couponCode],
+    queryKey: ["quote", storeId, mode, needsAddress ? addressId : null, couponCode, redeemCoins],
     queryFn: cpse<{ quote: any }>(() =>
-      endpoints.checkout.quote({ storeId, fulfilmentMode: mode, ...(needsAddress && addressId ? { addressId } : {}), ...(couponCode ? { couponCode } : {}) }),
+      endpoints.checkout.quote({ storeId, fulfilmentMode: mode, ...(needsAddress && addressId ? { addressId } : {}), ...(couponCode ? { couponCode } : {}), ...(redeemCoins > 0 ? { redeemCoins } : {}) }),
     ),
     enabled: canQuote,
     placeholderData: (prev) => prev,
   });
   const q = quote.data?.quote;
+
+  // Never ask for more coins than the latest quote allows (or any, if they
+  // can no longer be used here).
+  useEffect(() => {
+    const next = clampCoins(q?.coins, redeemCoins);
+    if (next !== redeemCoins) setRedeemCoins(next);
+  }, [q?.coins, redeemCoins]);
 
   const place = async () => {
     if (placing || !q?.canPlaceOrder) return;
@@ -159,6 +168,7 @@ function CheckoutPage() {
           paymentMethod,
           ...(note.trim() ? { customerNote: note.trim() } : {}),
           ...(couponCode ? { couponCode } : {}),
+          ...(redeemCoins > 0 ? { redeemCoins } : {}),
           ...(substitution ? { substitutionPreference: substitution } : {}),
           expectedTotalPaise: q.totals.totalPaise,
         },
@@ -334,6 +344,9 @@ function CheckoutPage() {
                     <Button type="submit" variant="outline" size="sm" className="h-10">Apply</Button>
                   </form>
                 )}
+                <div className="mt-3">
+                  <CoinsChoice coins={q?.coins} redeemCoins={redeemCoins} onChange={setRedeemCoins} disabled={placing} />
+                </div>
               </div>
 
               {!canQuote ? (
@@ -346,7 +359,8 @@ function CheckoutPage() {
                 <div aria-live="polite" className={cn(quote.isFetching && "opacity-60 transition-opacity")}>
                   <dl className="space-y-1.5 text-sm">
                     <Row label="Items" value={formatPaise(q.totals.subtotalPaise)} />
-                    {q.totals.discountPaise > 0 ? <Row label="Savings" value={`−${formatPaise(q.totals.discountPaise)}`} success /> : null}
+                    {q.totals.discountPaise - (q.coins?.discountPaise ?? 0) > 0 ? <Row label="Savings" value={`−${formatPaise(q.totals.discountPaise - (q.coins?.discountPaise ?? 0))}`} success /> : null}
+                    {q.coins?.discountPaise > 0 ? <Row label={`${q.coins.coinsUsed} CPSE coins`} value={`−${formatPaise(q.coins.discountPaise)}`} success /> : null}
                     {mode === "delivery" ? <Row label="Delivery" value={q.totals.deliveryFeePaise > 0 ? formatPaise(q.totals.deliveryFeePaise) : "Free"} /> : null}
                     <Row label="GST" value={formatPaise(q.totals.taxPaise)} />
                   </dl>

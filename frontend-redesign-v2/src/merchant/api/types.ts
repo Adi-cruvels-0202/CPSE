@@ -194,6 +194,8 @@ export type OrderStatus =
 
 export interface Order {
   id: string;
+  /** CPSE coins the customer used on this order (migration 0052); null when none. */
+  coins?: { used: number; discountPaise: number } | null;
   orderNumber: string;
   status: OrderStatus;
   statusLabel: string;

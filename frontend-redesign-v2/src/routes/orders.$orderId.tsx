@@ -264,6 +264,12 @@ function OrderPage() {
                 <Link to="/coins" className="underline">See your coins</Link>
               </p>
             ) : null}
+            {order.coins?.used ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                You used {order.coins.used} CPSE coins on this order ({formatPaise(order.coins.usedDiscountPaise)} off)
+                {["cancelled", "rejected"].includes(order.status) ? ". They are back in your wallet." : "."}
+              </p>
+            ) : null}
             {order.itemsChangedAt && order.isCancellable ? (
               <p className="mt-2 text-sm text-muted-foreground">The shop couldn't pack everything and went ahead with the rest. Don't want it like this? You can cancel the order below.</p>
             ) : null}

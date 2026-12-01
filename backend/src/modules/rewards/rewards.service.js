@@ -33,6 +33,14 @@ const toSettings = (row) => ({
   pendingDays: row.pending_days,
   expiryDays: row.expiry_days ?? null,
   excludedShopCategories: row.excluded_shop_categories ?? [],
+  // Spending (migration 0052).
+  redemptionEnabled: row.redemption_enabled ?? false,
+  minRedeemCoins: row.min_redeem_coins ?? 0,
+  maxRedeemPercent: row.max_redeem_percent ?? 20,
+  maxRedeemCoinsPerOrder: row.max_redeem_coins_per_order ?? null,
+  maxRedeemPaisePerOrder: row.max_redeem_paise_per_order ?? null,
+  minOrderPaiseToRedeem: row.min_order_paise_to_redeem ?? 0,
+  coinsStackWithCoupons: row.coins_stack_with_coupons ?? true,
   updatedAt: row.updated_at,
 });
 
@@ -64,6 +72,13 @@ const COLUMN = {
   pendingDays: 'pending_days',
   expiryDays: 'expiry_days',
   excludedShopCategories: 'excluded_shop_categories',
+  redemptionEnabled: 'redemption_enabled',
+  minRedeemCoins: 'min_redeem_coins',
+  maxRedeemPercent: 'max_redeem_percent',
+  maxRedeemCoinsPerOrder: 'max_redeem_coins_per_order',
+  maxRedeemPaisePerOrder: 'max_redeem_paise_per_order',
+  minOrderPaiseToRedeem: 'min_order_paise_to_redeem',
+  coinsStackWithCoupons: 'coins_stack_with_coupons',
 };
 
 export async function updateSettings(admin, input) {
@@ -203,8 +218,88 @@ export async function myRewards(customerId) {
       pendingDays: settings.pendingDays,
       expiryDays: settings.expiryDays,
       minOrderPaiseToEarn: settings.minOrderPaiseToEarn,
+      redemptionEnabled: settings.redemptionEnabled,
     },
   };
+}
+
+// ── Spending at checkout (migration 0052) ───────────────────────────────────
+
+async function participation(storeId) {
+  const { data, error } = await supabaseAdmin.from('store_reward_participation').select('*').eq('store_id', storeId).maybeSingle();
+  fail(error, 'Could not load the shop’s rewards settings.');
+  return { acceptsCoins: data?.accepts_coins ?? true, merchantFundedPercent: data?.merchant_funded_percent ?? 0 };
+}
+
+/**
+ * Whether, and how many, coins this customer may use on this shop's basket,
+ * and what that takes off. `itemValuePaise` is the items after any coupon and
+ * shop points. Returns the public `coins` block of the quote plus blockers
+ * for a request that cannot be honoured. Never throws for a customer reason.
+ *
+ * `alreadyUsedCoins` is what other shops in the same checkout are using, so a
+ * multi-shop checkout can never promise more than the wallet holds.
+ */
+export async function coinsForCheckout(customerId, store, options) {
+  // Coins are an extra: if anything about them fails, checkout carries on
+  // without them rather than failing the order.
+  try {
+    return await coinsForCheckoutUnsafe(customerId, store, options);
+  } catch (error) {
+    logger.warn('could not work out coins for checkout', { storeId: store.id, reason: error?.message ?? String(error) });
+    const blockers = options?.requestedCoins > 0 ? [{ code: 'COINS_UNAVAILABLE', message: 'CPSE coins cannot be used right now. Try again, or check out without them.' }] : [];
+    return { coins: { coinValuePaise: 0, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: 'unavailable' }, blockers };
+  }
+}
+
+async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, itemValuePaise, couponApplied = false, alreadyUsedCoins = 0 }) {
+  const settings = await getSettings();
+  const blockers = [];
+  const base = { coinValuePaise: settings.coinValuePaise, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: null };
+
+  const off = (reason, message) => {
+    if (requestedCoins > 0) blockers.push({ code: 'COINS_UNAVAILABLE', message });
+    return { coins: { ...base, reason }, blockers };
+  };
+
+  if (!settings.redemptionEnabled) return off('programme_off', 'CPSE coins cannot be used right now.');
+  const row = await walletRow(customerId);
+  const available = Math.max((row?.available ?? 0) - alreadyUsedCoins, 0);
+  base.availableCoins = available;
+  if (row?.redemption_suspended_at) return off('suspended', 'Using coins is paused on your account. Contact CPSE support.');
+  const shop = await participation(store.id);
+  if (!shop.acceptsCoins) return off('shop_not_participating', `${store.name} does not accept CPSE coins.`);
+  if (store.shop_category && settings.excludedShopCategories.includes(store.shop_category)) {
+    return off('shop_type_excluded', `CPSE coins cannot be used at this kind of shop.`);
+  }
+  if (couponApplied && !settings.coinsStackWithCoupons) return off('not_with_coupons', 'CPSE coins cannot be combined with a coupon. Remove one of them.');
+  if (itemValuePaise < settings.minOrderPaiseToRedeem) {
+    return off('below_min_order', `CPSE coins can be used on orders of ₹${(settings.minOrderPaiseToRedeem / 100).toLocaleString('en-IN')} or more.`);
+  }
+
+  // The tightest of: what the wallet holds, the share of the order, the
+  // per-order coin limit and the per-order rupee limit.
+  const byPercent = Math.floor(Math.floor((itemValuePaise * settings.maxRedeemPercent) / 100) / settings.coinValuePaise);
+  const byRupees = settings.maxRedeemPaisePerOrder == null ? Infinity : Math.floor(settings.maxRedeemPaisePerOrder / settings.coinValuePaise);
+  const byCoins = settings.maxRedeemCoinsPerOrder ?? Infinity;
+  const max = Math.max(0, Math.min(available, byPercent, byRupees, byCoins));
+  base.maxRedeemableCoins = max;
+  base.canUse = max >= Math.max(settings.minRedeemCoins, 1);
+  if (!base.canUse) base.reason = available <= 0 ? 'no_coins' : 'below_min_redeem';
+
+  if (requestedCoins > 0) {
+    if (requestedCoins > available) {
+      blockers.push({ code: 'INSUFFICIENT_COINS', message: `You have ${available} coins to use.` });
+    } else if (requestedCoins < settings.minRedeemCoins) {
+      blockers.push({ code: 'BELOW_MIN_REDEEM_COINS', message: `Use at least ${settings.minRedeemCoins} coins at a time.` });
+    } else if (requestedCoins > max) {
+      blockers.push({ code: 'ABOVE_MAX_REDEEM_COINS', message: `You can use up to ${max} coins on this order.`, maxRedeemableCoins: max });
+    } else {
+      base.coinsUsed = requestedCoins;
+      base.discountPaise = requestedCoins * settings.coinValuePaise;
+    }
+  }
+  return { coins: base, blockers };
 }
 
 async function ledgerPage(customerId, { page = 1, limit = 20 }) {
@@ -395,4 +490,44 @@ export async function runExpiry({ now = new Date() } = {}) {
   const { data, error } = await supabaseAdmin.rpc('expire_reward_coins', { p_now: now.toISOString() });
   fail(error, 'Could not expire coins.');
   return { expired: Array.isArray(data) ? data[0] : data };
+}
+
+// ── The shop's side (migration 0052) ────────────────────────────────────────
+
+/** `GET /merchant/stores/:storeId/rewards` — does this shop accept coins, and what came in through them. */
+export async function storeRewards(store, { page = 1, limit = 20 } = {}) {
+  const [shop, settings] = await Promise.all([participation(store.id), getSettings()]);
+  const from = (page - 1) * limit;
+  const { data, error, count } = await supabaseAdmin
+    .from('reward_funding_records')
+    .select('order_id, coins, discount_paise, platform_paise, merchant_paise, status, created_at', { count: 'exact' })
+    .eq('store_id', store.id)
+    .order('created_at', { ascending: false })
+    .range(from, from + limit - 1);
+  fail(error, 'Could not load coin redemptions.');
+  const ids = (data ?? []).map((r) => r.order_id);
+  const { data: orders } = ids.length ? await supabaseAdmin.from('orders').select('id, order_number').in('id', ids) : { data: [] };
+  const number = new Map((orders ?? []).map((o) => [o.id, o.order_number]));
+  return {
+    participation: { ...shop, programmeOn: settings.redemptionEnabled },
+    redemptions: (data ?? []).map((r) => ({
+      order: { id: r.order_id, orderNumber: number.get(r.order_id) ?? null },
+      coins: r.coins,
+      discountPaise: r.discount_paise,
+      paidByPlatformPaise: r.platform_paise,
+      paidByShopPaise: r.merchant_paise,
+      status: r.status,
+      at: r.created_at,
+    })),
+    total: count ?? 0,
+  };
+}
+
+/** `PUT /merchant/stores/:storeId/rewards` — opt in or out of accepting coins. */
+export async function setStoreParticipation(store, { acceptsCoins }) {
+  const { error } = await supabaseAdmin
+    .from('store_reward_participation')
+    .upsert({ store_id: store.id, accepts_coins: acceptsCoins }, { onConflict: 'store_id' });
+  fail(error, 'Could not save.');
+  return storeRewards(store);
 }

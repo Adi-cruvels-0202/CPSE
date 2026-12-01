@@ -4,7 +4,7 @@ import { validate } from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth, requireCustomer } from '../../middleware/requireAuth.js';
 import { requireAdmin, requirePermission } from '../../middleware/requireAdmin.js';
-import { respond, respondPage, pageQuery, uuid } from '../../lib/merchantRoute.js';
+import { respond, respondPage, pageQuery, uuid, ownStore } from '../../lib/merchantRoute.js';
 import { SHOP_CATEGORIES } from '../merchantStores/merchantStore.schemas.js';
 import * as rewards from './rewards.service.js';
 
@@ -60,6 +60,13 @@ adminRewardsRouter.put(
         pendingDays: z.number().int().min(0).max(90).optional(),
         expiryDays: z.number().int().min(30).max(3650).nullable().optional(),
         excludedShopCategories: z.array(z.enum(SHOP_CATEGORIES)).max(SHOP_CATEGORIES.length).optional(),
+        redemptionEnabled: z.boolean().optional(),
+        minRedeemCoins: z.number().int().min(0).max(1_000_000).optional(),
+        maxRedeemPercent: z.number().int().min(0).max(100).optional(),
+        maxRedeemCoinsPerOrder: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        maxRedeemPaisePerOrder: z.number().int().min(1).max(100_000_000).nullable().optional(),
+        minOrderPaiseToRedeem: z.number().int().min(0).max(100_000_000).optional(),
+        coinsStackWithCoupons: z.boolean().optional(),
       })
       .strict()
       .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),
@@ -131,4 +138,26 @@ adminRewardsRouter.post(
   may('rewards.adjust'),
   validate({ body: z.object({ reason: reason('redemption is allowed again') }).strict() }),
   respond(async (req) => rewards.setRedemptionSuspended(req.admin, req.params.customerId, { suspended: false, reason: req.body.reason })),
+);
+
+// ── Shop (merchant) ─────────────────────────────────────────────────────────
+
+export const merchantRewardsRouter = Router();
+
+merchantRewardsRouter.get(
+  '/:storeId/rewards',
+  ...ownStore({ query: pageQuery({}, { maxLimit: 50 }) }),
+  respondPage(async (req) => {
+    const { total, ...data } = await rewards.storeRewards(req.store, req.query);
+    return { data, total };
+  }),
+);
+
+merchantRewardsRouter.put(
+  '/:storeId/rewards',
+  ...ownStore({ body: z.object({ acceptsCoins: z.boolean() }).strict(), write: true }),
+  respond(async (req) => {
+    const { total, ...data } = await rewards.setStoreParticipation(req.store, req.body);
+    return data;
+  }),
 );

@@ -643,3 +643,33 @@ describe('a cart with no storeSlug still reaches checkout', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Checkout' })).toBeInTheDocument();
   });
 });
+
+describe('CPSE coins', () => {
+  const coins = (over = {}) => ({
+    availableCoins: 200, maxRedeemableCoins: 150, coinValuePaise: 20, coinsUsed: 0, discountPaise: 0, canUse: true, reason: null, ...over,
+  });
+
+  it('asks the quote for the most coins allowed, shows the discount, and places the order with them', async () => {
+    const used = quoteFixture({ coins: coins({ coinsUsed: 150, discountPaise: 3000 }) });
+    const { user, calls } = renderCheckout({
+      quote: quoteFixture({ coins: coins() }),
+      routes: { '/checkout/quote': [ok({ quote: quoteFixture({ coins: coins() }) }), ok({ quote: used })] },
+    });
+
+    const toggle = await screen.findByRole('checkbox', { name: /use cpse coins/i });
+    expect(screen.getByText(/up to 150 coins/i)).toBeInTheDocument();
+    await user.click(toggle);
+
+    await waitFor(() => expect(quoteCalls(calls).at(-1).body.redeemCoins).toBe(150));
+    expect(await screen.findByText('150 CPSE coins')).toBeInTheDocument();
+
+    await user.click(placeButton());
+    await waitFor(() => expect(calls.find((call) => call.method === 'POST' && call.url.endsWith('/orders'))?.body.redeemCoins).toBe(150));
+  });
+
+  it('says why coins cannot be used at a shop that opted out', async () => {
+    renderCheckout({ quote: quoteFixture({ coins: coins({ canUse: false, maxRedeemableCoins: 0, reason: 'shop_not_participating' }) }) });
+    expect(await screen.findByText(/does not accept cpse coins/i)).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: /use cpse coins/i })).not.toBeInTheDocument();
+  });
+});

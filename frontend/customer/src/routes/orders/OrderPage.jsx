@@ -223,6 +223,13 @@ export function OrderPage() {
         </p>
       ) : null}
 
+      {order.coins?.used ? (
+        <p className="muted">
+          You used {order.coins.used} CPSE coins on this order ({formatPaise(order.coins.usedDiscountPaise)} off)
+          {['cancelled', 'rejected'].includes(order.status) ? '. They are back in your wallet.' : '.'}
+        </p>
+      ) : null}
+
       {substitutionPreferenceLabel(order.substitutionPreference) ? (
         <p className="muted">If something is out of stock: {substitutionPreferenceLabel(order.substitutionPreference)}.</p>
       ) : null}

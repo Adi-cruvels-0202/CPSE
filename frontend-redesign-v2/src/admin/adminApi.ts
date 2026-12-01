@@ -158,6 +158,8 @@ export interface RewardSettings {
   isActive: boolean; earnCoinsPer100: number; coinValuePaise: number; minOrderPaiseToEarn: number; maxCoinsPerOrder: number | null;
   firstOrderBonus: number; milestoneOrders: number | null; milestoneBonus: number; pendingDays: number; expiryDays: number | null;
   excludedShopCategories: string[]; updatedAt: string;
+  redemptionEnabled: boolean; minRedeemCoins: number; maxRedeemPercent: number; maxRedeemCoinsPerOrder: number | null;
+  maxRedeemPaisePerOrder: number | null; minOrderPaiseToRedeem: number; coinsStackWithCoupons: boolean;
 }
 export interface RewardWallet {
   available: number; pending: number; reserved: number; lifetimeEarned: number; lifetimeRedeemed: number; lifetimeExpired: number;

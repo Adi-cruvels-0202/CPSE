@@ -10,6 +10,7 @@ import { AddressCard } from '../addresses/AddressCard.jsx';
 import { AddressForm } from '../addresses/AddressForm.jsx';
 import {
   Benefits,
+  CoinsChoice,
   FreeDeliveryProgress,
   FulfilmentChoice,
   PaymentChoice,
@@ -58,6 +59,7 @@ export function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState(preset?.paymentMethod ?? 'cash');
   const [couponCode, setCouponCode] = useState(null);
   const [redeemPoints, setRedeemPoints] = useState(0);
+  const [redeemCoins, setRedeemCoins] = useState(0);
   const [substitutionPreference, setSubstitutionPreference] = useState(preset?.substitutionPreference ?? null);
   const [note, setNote] = useState('');
   const [addingAddress, setAddingAddress] = useState(false);
@@ -168,8 +170,9 @@ export function CheckoutPage() {
         ...(needsAddress && addressId ? { addressId } : {}),
         ...(couponCode ? { couponCode } : {}),
         ...(redeemPoints > 0 ? { redeemPoints } : {}),
+        ...(redeemCoins > 0 ? { redeemCoins } : {}),
       }),
-    [storeId, fulfilmentMode, needsAddress ? addressId : null, couponCode, redeemPoints],
+    [storeId, fulfilmentMode, needsAddress ? addressId : null, couponCode, redeemPoints, redeemCoins],
     { enabled: canQuote },
   );
 
@@ -181,6 +184,15 @@ export function CheckoutPage() {
   useEffect(() => {
     if (pointsCap !== undefined && redeemPoints > pointsCap) setRedeemPoints(pointsCap);
   }, [pointsCap, redeemPoints]);
+
+  // Same for CPSE coins: never ask for more than the quote allows, and drop
+  // the request if coins can no longer be used here (spending paused, shop opted out).
+  const coinsInfo = quoted?.coins ?? null;
+  useEffect(() => {
+    if (!coinsInfo || redeemCoins === 0) return;
+    if (!coinsInfo.canUse) setRedeemCoins(0);
+    else if (redeemCoins > coinsInfo.maxRedeemableCoins) setRedeemCoins(coinsInfo.maxRedeemableCoins);
+  }, [coinsInfo, redeemCoins]);
 
   /**
    * Places the order.
@@ -205,6 +217,7 @@ export function CheckoutPage() {
           ...(note.trim() ? { customerNote: note.trim() } : {}),
           ...(couponCode ? { couponCode } : {}),
           ...(redeemPoints > 0 ? { redeemPoints } : {}),
+          ...(redeemCoins > 0 ? { redeemCoins } : {}),
           ...(substitutionPreference ? { substitutionPreference } : {}),
           expectedTotalPaise: quoted.totals.totalPaise,
         },
@@ -343,8 +356,8 @@ export function CheckoutPage() {
       </Step>
 
       <section className="checkout__optional" aria-label="Optional order details">
-        <details className="checkout__disclosure" open={Boolean(couponCode || redeemPoints > 0)}>
-          <summary>{couponCode ? `Coupon ${couponCode} applied` : 'Add a coupon or use points'}</summary>
+        <details className="checkout__disclosure" open={Boolean(couponCode || redeemPoints > 0 || redeemCoins > 0)}>
+          <summary>{couponCode ? `Coupon ${couponCode} applied` : 'Add a coupon or use points and coins'}</summary>
           <Benefits
             coupons={offers.data?.coupons}
             couponCode={couponCode}
@@ -355,6 +368,7 @@ export function CheckoutPage() {
             onRedeem={setRedeemPoints}
             disabled={placing}
           />
+          <CoinsChoice coins={coinsInfo} redeemCoins={redeemCoins} onChange={setRedeemCoins} disabled={placing} />
         </details>
 
         <details className="checkout__disclosure">

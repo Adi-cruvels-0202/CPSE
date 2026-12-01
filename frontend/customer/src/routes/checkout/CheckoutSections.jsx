@@ -132,6 +132,9 @@ export function Review({ quote }) {
         {quote.benefits?.loyalty?.discountPaise > 0 ? (
           <Row label={`${quote.benefits.loyalty.pointsUsed} points`}>−{formatPaise(quote.benefits.loyalty.discountPaise)}</Row>
         ) : null}
+        {quote.coins?.discountPaise > 0 ? (
+          <Row label={`${quote.coins.coinsUsed} CPSE coins`}>−{formatPaise(quote.coins.discountPaise)}</Row>
+        ) : null}
         {totals.discountPaise > 0 && !quote.benefits ? (
           <Row label="Discount">−{formatPaise(totals.discountPaise)}</Row>
         ) : null}
@@ -294,6 +297,49 @@ export function Benefits({ coupons, couponCode, onCoupon, loyalty, quoteLoyalty,
         <p className="muted">You earn points here: {program.summary}</p>
       ) : null}
     </div>
+  );
+}
+
+const COIN_REASONS = {
+  programme_off: 'Coins cannot be used at checkout right now.',
+  shop_not_participating: 'This shop does not accept CPSE coins.',
+  shop_type_excluded: 'Coins cannot be used at this kind of shop.',
+  suspended: 'Using coins is paused on your account.',
+  not_with_coupons: 'Coins cannot be combined with a coupon.',
+  below_min_order: 'This order is too small to use coins on.',
+  below_min_redeem: 'You need a few more coins to use them.',
+};
+
+/**
+ * CPSE coins at checkout (migration 0052): one wallet across every shop,
+ * separate from this shop's points. The quote says how many can be used.
+ */
+export function CoinsChoice({ coins, redeemCoins, onChange, disabled }) {
+  if (!coins || coins.availableCoins <= 0) return null;
+  const max = coins.maxRedeemableCoins ?? 0;
+  if (!coins.canUse || max <= 0) {
+    const why = COIN_REASONS[coins.reason] ?? 'Coins cannot be used on this order.';
+    return <p className="muted">You have {coins.availableCoins} CPSE coins. {why}</p>;
+  }
+  return (
+    <label className="choice">
+      <input
+        type="checkbox"
+        checked={redeemCoins > 0}
+        onChange={(event) => onChange(event.target.checked ? max : 0)}
+        disabled={disabled}
+      />
+      <span className="choice__body">
+        <span className="choice__label">
+          Use CPSE coins — you have {coins.availableCoins} (worth {formatPaise(coins.availableCoins * coins.coinValuePaise)})
+        </span>
+        <span className="choice__detail">
+          {redeemCoins > 0 && coins.coinsUsed > 0
+            ? `Using ${coins.coinsUsed} coins: ${formatPaise(coins.discountPaise)} off.`
+            : `Up to ${max} coins (${formatPaise(max * coins.coinValuePaise)}) can be used on this order.`}
+        </span>
+      </span>
+    </label>
   );
 }
 

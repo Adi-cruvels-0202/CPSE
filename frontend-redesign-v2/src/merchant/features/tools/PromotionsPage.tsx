@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { productApi } from '../../api/endpoints';
-import { couponApi, loyaltyApi, offerApi, type Batch, type Coupon, type LoyaltyProgram, type Reward } from '../../api/ops';
+import { couponApi, loyaltyApi, offerApi, storeCoinsApi, type Batch, type Coupon, type LoyaltyProgram, type Reward } from '../../api/ops';
 import { errorMessage } from '../../api/client';
 import { useActiveStore } from '../../hooks/useStore';
 import { useToast } from '../../hooks/useToast';
@@ -17,15 +17,80 @@ import { IconPlus, IconTag } from '../../components/icons/Icons';
  */
 export default function PromotionsPage() {
   const { activeStoreId } = useActiveStore();
-  const [tab, setTab] = useState<'loyalty' | 'coupons' | 'offers'>('loyalty');
+  const [tab, setTab] = useState<'loyalty' | 'coupons' | 'offers' | 'coins'>('loyalty');
   if (!activeStoreId) return <NoStore title="Loyalty, coupons & offers" />;
   return (
     <div>
       <PageHeader title="Loyalty, coupons & offers" subtitle="Reasons for customers to come back — on your terms." />
-      <SubTabs value={tab} options={[{ value: 'loyalty', label: 'Loyalty points' }, { value: 'coupons', label: 'Coupons' }, { value: 'offers', label: 'Local offers' }]} onChange={setTab} />
+      <SubTabs value={tab} options={[{ value: 'loyalty', label: 'Loyalty points' }, { value: 'coupons', label: 'Coupons' }, { value: 'offers', label: 'Local offers' }, { value: 'coins', label: 'CPSE coins' }]} onChange={setTab} />
       {tab === 'loyalty' && <Loyalty storeId={activeStoreId} />}
       {tab === 'coupons' && <Coupons storeId={activeStoreId} />}
       {tab === 'offers' && <Offers storeId={activeStoreId} />}
+      {tab === 'coins' && <PlatformCoins storeId={activeStoreId} />}
+    </div>
+  );
+}
+
+// ── CPSE coins ──────────────────────────────────────────────────────────────
+
+/**
+ * CPSE coins are the platform's own rewards, separate from this shop's points.
+ * Customers can use them here unless the shop opts out. The platform pays for
+ * the discount unless CPSE agreed a share with the shop.
+ */
+function PlatformCoins({ storeId }: { storeId: string }) {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const query = useQuery({ queryKey: ['store-coins', storeId], queryFn: () => storeCoinsApi.get(storeId) });
+  const save = useMutation({
+    mutationFn: (acceptsCoins: boolean) => storeCoinsApi.save(storeId, { acceptsCoins }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['store-coins', storeId], data);
+      showToast(data.participation.acceptsCoins ? 'Customers can use CPSE coins here' : 'CPSE coins turned off for your shop', 'success');
+    },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+  });
+
+  if (query.isLoading) return <Spinner />;
+  if (query.error || !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
+  const { participation, redemptions } = query.data;
+  const shopShare = participation.merchantFundedPercent;
+
+  return (
+    <div className="stack">
+      <div className="card stack">
+        <label style={{ display: 'flex', gap: 'var(--space-2)', fontWeight: 600 }}>
+          <input type="checkbox" checked={participation.acceptsCoins} disabled={save.isPending} onChange={(e) => save.mutate(e.target.checked)} />
+          Customers can use CPSE coins at my shop
+        </label>
+        <p className="tiny">
+          {shopShare > 0
+            ? `You pay ${shopShare}% of each coin discount; CPSE pays the rest.`
+            : 'CPSE pays for the whole coin discount. You receive the full order value.'}
+          {' '}Coins used on an order that is cancelled or rejected go back to the customer.
+        </p>
+        {!participation.programmeOn && <p className="tiny">CPSE has paused spending coins for now, so no customer can use them at the moment.</p>}
+      </div>
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Orders paid partly with coins</h3>
+        {redemptions.length === 0 ? <EmptyState icon={<IconTag size={32} />} title="None yet" description="Orders where customers used CPSE coins appear here." /> : (
+          <table className="table">
+            <thead><tr><th>Order</th><th>Coins</th><th>Discount</th><th>Paid by CPSE</th><th>Paid by you</th><th>When</th></tr></thead>
+            <tbody>
+              {redemptions.map((r) => (
+                <tr key={r.order.id}>
+                  <td>{r.order.orderNumber ?? '—'}{r.status === 'reversed' ? ' (cancelled)' : ''}</td>
+                  <td>{r.coins}</td>
+                  <td>{formatPaise(r.discountPaise)}</td>
+                  <td>{formatPaise(r.paidByPlatformPaise)}</td>
+                  <td>{formatPaise(r.paidByShopPaise)}</td>
+                  <td>{formatDateTime(r.at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
     </div>
   );
 }

@@ -21,7 +21,7 @@ const ORDER_COLUMNS = `
   id, order_number, store_id, customer_id, fulfilment_mode, status, payment_status,
   payment_method, cancelled_by, substitution_preference, delivery_address, subtotal_paise, discount_paise, delivery_fee_paise, tax_paise,
   total_paise, customer_note, cancellation_reason, placed_at, accepted_at, rejected_at,
-  completed_at, cancelled_at, created_at, updated_at, items_changed_at
+  completed_at, cancelled_at, created_at, updated_at, items_changed_at, coins_redeemed, coin_discount_paise
 `;
 
 // ── What the merchant may do ─────────────────────────────────────────────────
@@ -118,6 +118,8 @@ function toSummary(row, { customer, itemCount }) {
       totalPaise: row.total_paise,
     },
     itemCount,
+    // CPSE coins the customer used (migration 0052); the platform pays for the discount.
+    coins: row.coins_redeemed > 0 ? { used: row.coins_redeemed, discountPaise: row.coin_discount_paise } : null,
     placedAt: row.placed_at,
     acceptedAt: row.accepted_at ?? null,
     completedAt: row.completed_at ?? null,

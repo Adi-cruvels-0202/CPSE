@@ -290,7 +290,7 @@ Every scenario in the spec's section 5 becomes an automated integration test aga
 | Admin: rules, summary/liability, wallet search, manual credit/debit with reason (logged, idempotent), suspend redemption | ✅ | Admin → Rewards (original and V2) |
 | Every manual change auditable | ✅ | `admin_actions` (new reward actions) |
 | Permission-controlled adjustments | ✅ | `rewards.adjust` (finance, super admin) — see RBAC below |
-| Redeem coins (checkout, vouchers), reservations | ⏳ Phase 2 | kinds reserved in the ledger |
+| Redeem coins (checkout, vouchers) | ✅ Phase 2 | see below |
 
 Tests: backend `tests/integration/rewards.test.js` (16), customer `tests/coins.test.jsx` (3), admin `tests/admin-rewards.test.tsx` (3), admin client contract (`tests/ops.test.ts`).
 
@@ -304,3 +304,23 @@ Tests: backend `tests/integration/rewards.test.js` (16), customer `tests/coins.t
 | Screens follow the role | ✅ | menus show only allowed pages; buttons a role cannot use are hidden; the server refuses anyway |
 
 Tests: backend `tests/integration/adminRoles.test.js` (11); admin app role tests in `tests/admin-rewards.test.tsx`.
+
+### Phase 2 — Spending coins (built)
+
+| Spec item | Done | Where |
+|---|---|---|
+| Coins at checkout, single shop | ✅ | migration `0052_coin_redemption.sql`; `create_order_with_coins` takes the coins in the order's transaction |
+| Coins at multi-shop checkout | ✅ | `create_checkout_group_with_coins`; never more than the wallet in total |
+| Limits (% of items, per-order coins/₹, minimum coins, minimum order, with or without coupons) | ✅ | `reward_settings`, Admin → Rewards |
+| Shops opt out; who pays the discount | ✅ | `store_reward_participation`, `reward_funding_records`; merchant → Loyalty, coupons & offers → CPSE coins |
+| Cancelled/rejected order returns coins | ✅ | `orders_return_redeemed_coins` trigger |
+| Hubble vouchers | ✅ on the mock provider | migration `0053_vouchers.sql`; `src/modules/vouchers` (provider interface, `mock`, `hubble` adapter to confirm against partner docs) |
+| Voucher safety: no charge without a voucher, no refund for an issued one | ✅ | coins taken with the order; definite failure returns them once; unknown outcome held for the `voucher-reconciliation` job |
+| Admin: brands on/off, catalogue sync, voucher orders, "ask provider now" | ✅ | Admin → Rewards → Brand vouchers (original and V2); codes never shown to admins |
+| Customer voucher catalogue and wallet | ✅ | customer app `/vouchers` (original and V2) |
+
+Before switching Hubble on: get partner credentials, confirm the endpoints and
+field names in `hubble.provider.js`, set `VOUCHER_PROVIDER=hubble` and the
+`HUBBLE_*` variables, sync the catalogue, and turn brands on one by one.
+
+Tests: backend `tests/integration/coinRedemption.test.js` (9), `tests/integration/vouchers.test.js` (14); customer `tests/checkout.test.jsx` (coins), `tests/vouchers.test.jsx` (5); admin `tests/admin-rewards.test.tsx`.

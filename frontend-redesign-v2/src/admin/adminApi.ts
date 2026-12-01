@@ -160,7 +160,18 @@ export interface RewardSettings {
   excludedShopCategories: string[]; updatedAt: string;
   redemptionEnabled: boolean; minRedeemCoins: number; maxRedeemPercent: number; maxRedeemCoinsPerOrder: number | null;
   maxRedeemPaisePerOrder: number | null; minOrderPaiseToRedeem: number; coinsStackWithCoupons: boolean;
+  vouchersEnabled: boolean; maxVouchersPerDay: number | null;
 }
+export interface VoucherBrand {
+  id: string; provider: string; providerBrandId: string; name: string; category: string | null; description: string | null;
+  terms: string | null; logoUrl: string | null; denominationsPaise: number[]; isActive: boolean; sortOrder: number;
+}
+export interface VoucherOrder {
+  id: string; customer: { id: string; email?: string | null; name?: string | null }; brand: { id: string; name: string }; provider: string;
+  valuePaise: number; coins: number; status: 'issuing' | 'issued' | 'failed'; providerOrderRef: string | null; hasCode: boolean;
+  failureReason: string | null; attempts: number; lastAttemptAt: string | null; createdAt: string; issuedAt: string | null; failedAt: string | null;
+}
+export interface VoucherSummary { issued: number; issuing: number; failed: number; coinsSpent: number; valueIssuedPaise: number }
 export interface RewardWallet {
   available: number; pending: number; reserved: number; lifetimeEarned: number; lifetimeRedeemed: number; lifetimeExpired: number;
   availableValuePaise: number; redemptionSuspended: boolean; redemptionSuspendedReason: string | null;
@@ -207,6 +218,13 @@ export const adminApi = {
     post<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>(`/admin/rewards/wallets/${customerId}/adjust`, body),
   suspendRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/suspend`, { reason }),
   reinstateRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/reinstate`, { reason }),
+  voucherSummary: () => get<{ summary: VoucherSummary }>("/admin/vouchers/summary"),
+  voucherBrands: () => get<{ brands: VoucherBrand[]; provider: string }>("/admin/vouchers/brands"),
+  syncVoucherBrands: () => post<{ brands: VoucherBrand[]; provider: string; sync: { added: number; updated: number } }>("/admin/vouchers/brands/sync", {}),
+  updateVoucherBrand: (brandId: string, body: { isActive?: boolean; sortOrder?: number; denominationsPaise?: number[] }) =>
+    patch<{ brand: VoucherBrand }>(`/admin/vouchers/brands/${brandId}`, body),
+  voucherOrders: (params: { status?: string; page?: number }) => send<{ orders: VoucherOrder[] }>({ method: "get", url: "/admin/vouchers/orders", params }),
+  checkVoucherOrder: (orderId: string) => post<{ order: VoucherOrder; outcome: string }>(`/admin/vouchers/orders/${orderId}/check`, {}),
   team: () => get<Team>("/admin/admins"),
   addAdmin: (email: string, role: string) => post<Team>("/admin/admins", { email, role }),
   changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),

@@ -41,6 +41,8 @@ const toSettings = (row) => ({
   maxRedeemPaisePerOrder: row.max_redeem_paise_per_order ?? null,
   minOrderPaiseToRedeem: row.min_order_paise_to_redeem ?? 0,
   coinsStackWithCoupons: row.coins_stack_with_coupons ?? true,
+  vouchersEnabled: row.vouchers_enabled ?? false,
+  maxVouchersPerDay: row.max_vouchers_per_day === undefined ? 3 : row.max_vouchers_per_day,
   updatedAt: row.updated_at,
 });
 
@@ -79,6 +81,8 @@ const COLUMN = {
   maxRedeemPaisePerOrder: 'max_redeem_paise_per_order',
   minOrderPaiseToRedeem: 'min_order_paise_to_redeem',
   coinsStackWithCoupons: 'coins_stack_with_coupons',
+  vouchersEnabled: 'vouchers_enabled',
+  maxVouchersPerDay: 'max_vouchers_per_day',
 };
 
 export async function updateSettings(admin, input) {
@@ -219,6 +223,7 @@ export async function myRewards(customerId) {
       expiryDays: settings.expiryDays,
       minOrderPaiseToEarn: settings.minOrderPaiseToEarn,
       redemptionEnabled: settings.redemptionEnabled,
+      vouchersEnabled: settings.vouchersEnabled,
     },
   };
 }

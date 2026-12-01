@@ -1,4 +1,5 @@
 import * as rewards from '../modules/rewards/rewards.service.js';
+import * as vouchers from '../modules/vouchers/voucher.service.js';
 import { randomUUID } from 'node:crypto';
 import { supabaseAdmin } from '../lib/supabase.js';
 import { logger } from '../lib/logger.js';
@@ -83,6 +84,7 @@ export const JOBS = [
   { name: 'points-expiry', everySeconds: 86_400, run: automation.runPointsExpiry },
   { name: 'reward-coins-mature', everySeconds: 3600, run: rewards.runMaturing },
   { name: 'reward-coins-expiry', everySeconds: 86_400, run: rewards.runExpiry },
+  { name: 'voucher-reconciliation', everySeconds: 120, run: vouchers.reconcile },
   { name: 'support-escalation', everySeconds: 900, run: escalateUnanswered },
   { name: 'abandoned-carts', everySeconds: 3600, run: recordAbandonedCarts },
   { name: 'notification-deliveries', everySeconds: 60, run: runDeliveries },

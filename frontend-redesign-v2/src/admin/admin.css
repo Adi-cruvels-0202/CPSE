@@ -159,3 +159,6 @@
 .rewards-adjust { display: flex; gap: var(--space-2, 8px); }
 .rewards-adjust select { max-width: 140px; }
 .rewards-adjust input { max-width: 160px; }
+
+/* Brand vouchers tab: title with its action on the right */
+.rewards-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3, 12px); flex-wrap: wrap; }

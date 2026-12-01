@@ -12,7 +12,8 @@ const META = (total: number) => ({ page: 1, limit: 20, total, totalPages: 1, has
 const settings = (over: Record<string, unknown> = {}) => ({
   isActive: false, earnCoinsPer100: 2, coinValuePaise: 20, minOrderPaiseToEarn: 0, maxCoinsPerOrder: null, firstOrderBonus: 20,
   milestoneOrders: null, milestoneBonus: 0, pendingDays: 0, expiryDays: null, excludedShopCategories: [], updatedAt: '2026-12-01T00:00:00Z',
-  redemptionEnabled: false, minRedeemCoins: 0, maxRedeemPercent: 20, maxRedeemCoinsPerOrder: null, maxRedeemPaisePerOrder: null, minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true, ...over,
+  redemptionEnabled: false, minRedeemCoins: 0, maxRedeemPercent: 20, maxRedeemCoinsPerOrder: null, maxRedeemPaisePerOrder: null, minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true,
+  vouchersEnabled: false, maxVouchersPerDay: 3, ...over,
 });
 const summary = { isActive: false, coinValuePaise: 20, issued: 120, adjustedIn: 10, adjustedOut: 0, reversed: 4, expired: 6, redeemed: 0, outstanding: 120, liabilityPaise: 2400, wallets: 3 };
 const wallet = (over: Record<string, unknown> = {}) => ({
@@ -55,13 +56,14 @@ describe('admin rewards', () => {
     await click(byLabel('Pharmacy / Chemist'));
     await click(byLabel(/Customers can use coins/));
     await type(byLabel('Biggest coin discount on one order (₹)'), '50');
+    await click(byLabel(/swap coins for brand gift vouchers/));
     await click(byText('button', 'Save rules'));
     await waitFor(() => sent.some((r) => r.method === 'PUT'));
     expect(sent.find((r) => r.method === 'PUT')!.body).toEqual({
       isActive: true, earnCoinsPer100: 2, coinValuePaise: 20, minOrderPaiseToEarn: 25000, maxCoinsPerOrder: null, firstOrderBonus: 20,
       milestoneOrders: 5, milestoneBonus: 50, pendingDays: 0, expiryDays: 365, excludedShopCategories: ['pharmacy'],
       redemptionEnabled: true, minRedeemCoins: 0, maxRedeemPercent: 20, maxRedeemCoinsPerOrder: null, maxRedeemPaisePerOrder: 5000,
-      minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true,
+      minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true, vouchersEnabled: true, maxVouchersPerDay: 3,
     });
     await waitFor(() => text().includes('Customers earn coins with these rules'));
   });
@@ -87,6 +89,38 @@ describe('admin rewards', () => {
     const body = sent.find((r) => r.method === 'POST')!.body;
     expect(body).toMatchObject({ coins: -10, reason: 'Duplicate bonus' });
     expect(body.idempotencyKey).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe('admin brand vouchers', () => {
+  const brand = (over: Record<string, unknown> = {}) => ({
+    id: 'b1', provider: 'mock', providerBrandId: 'mock-swiggy', name: 'Swiggy', category: 'Food', description: null, terms: null, logoUrl: null,
+    denominationsPaise: [10000, 20000], isActive: false, sortOrder: 0, ...over,
+  });
+  const order = { id: 'o1', customer: { id: C, email: 'asha@test', name: 'Asha Verma' }, brand: { id: 'b1', name: 'Swiggy' }, provider: 'mock', valuePaise: 10000, coins: 500,
+    status: 'issuing', providerOrderRef: null, hasCode: false, failureReason: null, attempts: 1, lastAttemptAt: null, createdAt: '2026-12-02T10:00:00Z', issuedAt: null, failedAt: null };
+  const vouchers = (extra: any[] = []) => portal([
+    ['GET', /^\/admin\/vouchers\/summary$/, () => ({ data: { summary: { issued: 4, issuing: 1, failed: 0, coinsSpent: 2000, valueIssuedPaise: 40000 } } })],
+    ['GET', /^\/admin\/vouchers\/brands$/, () => ({ data: { brands: [brand()], provider: 'mock' } })],
+    ['GET', /^\/admin\/vouchers\/orders$/, () => ({ data: { orders: [order] }, meta: META(1) })],
+    ...extra,
+  ]);
+
+  it('switches a brand on sale and asks the provider about a voucher still issuing', async () => {
+    const sent = vouchers([
+      ['PATCH', /^\/admin\/vouchers\/brands\/b1$/, (req) => ({ data: { brand: brand(req.body) } })],
+      ['POST', /^\/admin\/vouchers\/orders\/o1\/check$/, () => ({ data: { order: { ...order, status: 'issued', hasCode: true }, outcome: 'issued' } })],
+    ]);
+    await render(adminApp(), { path: '/admin/rewards' });
+    await waitFor(() => text().includes('Earning rules'));
+    await click(byText('button', 'Brand vouchers'));
+    await waitFor(() => text().includes('Value issued'));
+    expect(text()).toContain('₹400.00');
+    await click(document.querySelector('input[aria-label="Swiggy on sale"]') as HTMLInputElement);
+    await waitFor(() => sent.some((r) => r.method === 'PATCH'));
+    expect(sent.find((r) => r.method === 'PATCH')!.body).toEqual({ isActive: true });
+    await click(byText('button', 'Ask provider now'));
+    await waitFor(() => text().includes('The provider issued it'));
   });
 });
 

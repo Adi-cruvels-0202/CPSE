@@ -20,6 +20,7 @@ import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SavedRouteImport } from './routes/saved'
+import { Route as VouchersRouteImport } from './routes/vouchers'
 import { Route as AccountIndexRouteImport } from './routes/account.index'
 import { Route as AccountAddressesRouteImport } from './routes/account.addresses'
 import { Route as AdminSplatRouteImport } from './routes/admin.$'
@@ -124,6 +125,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const SavedRoute = SavedRouteImport.update({
   id: '/saved',
   path: '/saved',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VouchersRoute = VouchersRouteImport.update({
+  id: '/vouchers',
+  path: '/vouchers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountIndexRoute = AccountIndexRouteImport.update({
@@ -395,6 +401,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/saved': typeof SavedRoute
+  '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
   '/admin/$': typeof AdminSplatRoute
   '/cart/$storeId': typeof CartStoreIdRoute
@@ -457,6 +464,7 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/saved': typeof SavedRoute
+  '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
   '/admin/$': typeof AdminSplatRoute
   '/cart/$storeId': typeof CartStoreIdRoute
@@ -519,6 +527,7 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/saved': typeof SavedRoute
+  '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
   '/admin/$': typeof AdminSplatRoute
   '/cart/$storeId': typeof CartStoreIdRoute
@@ -584,6 +593,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/saved'
+    | '/vouchers'
     | '/account/addresses'
     | '/admin/$'
     | '/cart/$storeId'
@@ -646,6 +656,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/saved'
+    | '/vouchers'
     | '/account/addresses'
     | '/admin/$'
     | '/cart/$storeId'
@@ -707,6 +718,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/reset-password'
     | '/saved'
+    | '/vouchers'
     | '/account/addresses'
     | '/admin/$'
     | '/cart/$storeId'
@@ -771,6 +783,7 @@ export interface RootRouteChildren {
   RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SavedRoute: typeof SavedRoute
+  VouchersRoute: typeof VouchersRoute
   AccountAddressesRoute: typeof AccountAddressesRoute
   CartStoreIdRoute: typeof CartStoreIdRoute
   CheckoutStoreIdRoute: typeof CheckoutStoreIdRoute
@@ -865,6 +878,13 @@ declare module '@tanstack/react-router' {
       path: '/saved'
       fullPath: '/saved'
       preLoaderRoute: typeof SavedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vouchers': {
+      id: '/vouchers'
+      path: '/vouchers'
+      fullPath: '/vouchers'
+      preLoaderRoute: typeof VouchersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/account/': {
@@ -1330,6 +1350,7 @@ const rootRouteChildren: RootRouteChildren = {
   RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SavedRoute: SavedRoute,
+  VouchersRoute: VouchersRoute,
   AccountAddressesRoute: AccountAddressesRoute,
   CartStoreIdRoute: CartStoreIdRoute,
   CheckoutStoreIdRoute: CheckoutStoreIdRoute,

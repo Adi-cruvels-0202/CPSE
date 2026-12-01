@@ -12,6 +12,7 @@ import {
   Bell,
   BookOpenText,
   Coins,
+  Gift,
   WifiOff,
   Store as StoreIcon,
 } from "lucide-react";
@@ -180,6 +181,7 @@ function AccountMenu() {
         <MenuLink to="/notifications" icon={<Bell />} label="Notifications" badge={unread} />
         <MenuLink to="/khata" icon={<BookOpenText />} label="Khata" />
         <MenuLink to="/coins" icon={<Coins />} label="CPSE coins" />
+        <MenuLink to="/vouchers" icon={<Gift />} label="Brand vouchers" />
         <MenuLink to="/account/addresses" icon={<MapPinned />} label="Addresses" />
         <MenuLink to="/account" icon={<UserRound />} label="Account & preferences" />
         <DropdownMenuSeparator />

@@ -255,3 +255,6 @@
 }
 .rewards-chips .starter-chip.is-on { border-color: var(--navy); background: var(--navy-10); }
 .rewards-chips .starter-chip input { margin: 0; accent-color: var(--navy); }
+
+/* Brand vouchers tab: title with its action on the right */
+.rewards-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3, 12px); flex-wrap: wrap; }

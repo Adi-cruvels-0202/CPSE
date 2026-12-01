@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, MapPinned, ReceiptText, Heart, Bell, BookOpenText, LogOut, ChevronRight, Check, Coins } from "lucide-react";
+import { Loader2, MapPinned, ReceiptText, Heart, Bell, BookOpenText, LogOut, ChevronRight, Check, Coins, Gift } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { endpoints } from "@/lib/cpse/endpoints";
@@ -66,6 +66,7 @@ function AccountPage() {
     { to: "/notifications", label: "Notifications", icon: Bell },
     { to: "/khata", label: "Khata", icon: BookOpenText },
     { to: "/coins", label: "CPSE coins", icon: Coins },
+    { to: "/vouchers", label: "Brand vouchers", icon: Gift },
   ];
 
   return (

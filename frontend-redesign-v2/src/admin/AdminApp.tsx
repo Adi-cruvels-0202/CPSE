@@ -6,7 +6,7 @@ import { useRouterState } from '@tanstack/react-router';
 import {
   adminApi, readAdminSession, writeAdminSession,
   type AdminAccount, type AdminAction, type AdminMe, type AdminStoreRow, type ReviewRow,
-  type RewardEntry, type RewardSettings,
+  type RewardEntry, type RewardSettings, type VoucherBrand,
 } from './adminApi';
 import { ApiError, errorMessage } from '@/merchant/api/client';
 import { useToast } from '@/merchant/hooks/useToast';
@@ -841,12 +841,12 @@ const SHOP_TYPE_LABELS: Record<string, string> = {
 
 /** Rules for earning CPSE coins, what is outstanding, and every customer's wallet. */
 function RewardsPage() {
-  const [tab, setTab] = useState<'rules' | 'wallets'>('rules');
+  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers'>('rules');
   return (
     <div>
       <PageHeader title="Rewards" subtitle="CPSE coins: one wallet per customer, across every shop. Shops' own points are separate." />
-      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }]} />
-      {tab === 'rules' ? <RewardRules /> : <RewardWallets />}
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }]} />
+      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : <RewardVouchers />}
     </div>
   );
 }
@@ -884,6 +884,8 @@ function RewardRules() {
       maxRedeemRupees: s.maxRedeemPaisePerOrder == null ? '' : String(s.maxRedeemPaisePerOrder / 100),
       minOrderToRedeem: s.minOrderPaiseToRedeem ? String(s.minOrderPaiseToRedeem / 100) : '',
       coinsStackWithCoupons: s.coinsStackWithCoupons,
+      vouchersEnabled: s.vouchersEnabled,
+      maxVouchersPerDay: s.maxVouchersPerDay == null ? '' : String(s.maxVouchersPerDay),
     });
   }, [settings.data, form]);
 
@@ -925,6 +927,8 @@ function RewardRules() {
       maxRedeemPaisePerOrder: num('maxRedeemRupees').trim() === '' ? null : Math.round(Number(num('maxRedeemRupees')) * 100),
       minOrderPaiseToRedeem: Math.round(Number(num('minOrderToRedeem') || '0') * 100),
       coinsStackWithCoupons: Boolean(form.coinsStackWithCoupons),
+      vouchersEnabled: Boolean(form.vouchersEnabled),
+      maxVouchersPerDay: blankable(num('maxVouchersPerDay')),
     });
   };
 
@@ -968,7 +972,7 @@ function RewardRules() {
           </label>
           <div className="rewards-grid">
             {field('earnCoinsPer100', 'Coins per ₹100 spent', 'On items after discounts; not delivery or GST.')}
-            {field('valuePer100', 'Value of 100 coins (₹)', 'Used when coins are redeemed (coming in Phase 2).')}
+            {field('valuePer100', 'Value of 100 coins (₹)', 'What coins are worth at checkout and for vouchers.')}
             {field('minOrder', 'Minimum order to earn (₹)', 'Blank or 0 = any order.')}
             {field('maxCoinsPerOrder', 'Most coins from one order', 'Blank = no limit.')}
             {field('firstOrderBonus', "Bonus on a customer's first completed order")}
@@ -995,6 +999,15 @@ function RewardRules() {
             <span className="switch-slider" />
             <span>Coins can be used together with a coupon</span>
           </label>
+          <h3 className="admin-section-title">Brand vouchers</h3>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.vouchersEnabled)} onChange={(e) => set('vouchersEnabled', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Customers can swap coins for brand gift vouchers</span>
+          </label>
+          <div className="rewards-grid">
+            {field('maxVouchersPerDay', 'Most vouchers per customer per day', 'Blank = no limit. 1–100.')}
+          </div>
           <fieldset className="rewards-exclude">
             <legend className="input-label">Shop types that do not earn or take coins</legend>
             <div className="rewards-chips">
@@ -1057,6 +1070,151 @@ function RewardWallets() {
       )}
       <Pagination meta={query.data?.meta} onPage={setPage} />
       {open && <WalletModal customerId={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+const VOUCHER_STATUS: Record<string, { label: string; badge: string }> = {
+  issued: { label: 'Issued', badge: 'badge-success' },
+  issuing: { label: 'Issuing', badge: 'badge-warning' },
+  failed: { label: 'Failed, coins returned', badge: 'badge-danger' },
+};
+
+/**
+ * Brand vouchers bought with coins (migration 0053): which brands are on sale,
+ * and every voucher order. Admins never see a voucher code.
+ */
+function RewardVouchers() {
+  const can = useCan();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const summary = useQuery({ queryKey: ['admin-voucher-summary'], queryFn: () => adminApi.voucherSummary() });
+  const brands = useQuery({ queryKey: ['admin-voucher-brands'], queryFn: () => adminApi.voucherBrands() });
+  const orders = useQuery({
+    queryKey: ['admin-voucher-orders', status, page],
+    queryFn: () => adminApi.voucherOrders({ status: status || undefined, page }),
+  });
+  const refresh = () => {
+    for (const k of ['admin-voucher-summary', 'admin-voucher-brands', 'admin-voucher-orders', 'admin-log']) queryClient.invalidateQueries({ queryKey: [k] });
+  };
+  const sync = useMutation({
+    mutationFn: () => adminApi.syncVoucherBrands(),
+    onSuccess: ({ sync: s }) => { refresh(); showToast(`Catalogue synced: ${s.added} new (switched off until you turn them on), ${s.updated} updated.`, 'success'); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const toggle = useMutation({
+    mutationFn: (brand: VoucherBrand) => adminApi.updateVoucherBrand(brand.id, { isActive: !brand.isActive }),
+    onSuccess: ({ brand }) => { refresh(); showToast(brand.isActive ? `${brand.name} is on sale.` : `${brand.name} is off sale.`, 'success'); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const check = useMutation({
+    mutationFn: (id: string) => adminApi.checkVoucherOrder(id),
+    onSuccess: ({ outcome }) => {
+      refresh();
+      showToast(outcome === 'issued' ? 'The provider issued it; the customer can see the code.' : outcome === 'failed' ? 'The provider did not issue it; the coins were returned.' : 'Still no answer from the provider. The job keeps checking.', 'success');
+    },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+
+  const Tile = ({ label, value }: { label: string; value: string | number }) => (
+    <div className="metric-tile"><div className="metric__label">{label}</div><div className="metric__value">{value}</div></div>
+  );
+  const sm = summary.data?.summary;
+  const list = brands.data?.brands ?? [];
+  const rows = orders.data?.data.orders ?? [];
+  return (
+    <div className="stack">
+      <section>
+        <h2 className="admin-section-title">Vouchers so far</h2>
+        {summary.isLoading ? <Spinner /> : summary.error || !sm ? <ErrorState error={summary.error} onRetry={() => summary.refetch()} /> : (
+          <div className="metric-grid">
+            <Tile label="Issued" value={sm.issued} />
+            <Tile label="Value issued" value={formatPaise(sm.valueIssuedPaise)} />
+            <Tile label="Coins spent on vouchers" value={sm.coinsSpent} />
+            <Tile label="Waiting on the provider" value={sm.issuing} />
+            <Tile label="Failed (coins returned)" value={sm.failed} />
+          </div>
+        )}
+      </section>
+
+      <section>
+        <div className="rewards-bar">
+          <h2 className="admin-section-title">Brands{brands.data ? ` · provider: ${brands.data.provider}` : ''}</h2>
+          {can('vouchers.manage') && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={sync.isPending} onClick={() => sync.mutate()}>
+              {sync.isPending ? 'Syncing…' : 'Sync catalogue'}
+            </button>
+          )}
+        </div>
+        {brands.isLoading ? <Spinner /> : brands.error ? <ErrorState error={brands.error} onRetry={() => brands.refetch()} /> : list.length === 0 ? (
+          <EmptyState icon={<IconTag size={32} />} title="No brands yet" description={can('vouchers.manage') ? 'Sync the catalogue to load the provider’s brands. They arrive switched off.' : 'An admin who manages vouchers can load the catalogue.'} />
+        ) : (
+          <div className="table-container table-scroll">
+            <table className="table">
+              <thead><tr><th>Brand</th><th>Values</th><th>Provider</th><th>On sale</th></tr></thead>
+              <tbody>{list.map((brand) => (
+                <tr key={brand.id}>
+                  <td>{brand.name}{brand.category ? <div className="tiny">{brand.category}</div> : null}</td>
+                  <td className="numeric">{brand.denominationsPaise.map((p) => formatPaise(p)).join(', ')}</td>
+                  <td>{brand.provider}</td>
+                  <td>
+                    {can('vouchers.manage') ? (
+                      <label className="switch">
+                        <input type="checkbox" className="switch-input" aria-label={`${brand.name} on sale`} checked={brand.isActive} disabled={toggle.isPending} onChange={() => toggle.mutate(brand)} />
+                        <span className="switch-slider" />
+                      </label>
+                    ) : brand.isActive ? <span className="badge badge-success">On sale</span> : <span className="badge">Off</span>}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="admin-section-title">Voucher orders</h2>
+        <div className="filters-bar">
+          <div className="input-wrapper">
+            <label className="input-label" htmlFor="vo-status">Status</label>
+            <select id="vo-status" className="input-field" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+              <option value="">All</option>
+              <option value="issuing">Waiting on the provider</option>
+              <option value="issued">Issued</option>
+              <option value="failed">Failed</option>
+            </select>
+          </div>
+        </div>
+        {orders.isLoading ? <Spinner /> : orders.error ? <ErrorState error={orders.error} onRetry={() => orders.refetch()} /> : rows.length === 0 ? (
+          <EmptyState icon={<IconTag size={32} />} title="No voucher orders" description="They appear here when customers swap coins for vouchers." />
+        ) : (
+          <div className="table-container table-scroll">
+            <table className="table">
+              <thead><tr><th>When</th><th>Customer</th><th>Voucher</th><th>Coins</th><th>Status</th><th /></tr></thead>
+              <tbody>{rows.map((order) => (
+                <tr key={order.id}>
+                  <td>{formatDateTime(order.createdAt)}</td>
+                  <td>{order.customer.name ?? '—'}<div className="tiny">{order.customer.email ?? ''}</div></td>
+                  <td>{order.brand.name} · {formatPaise(order.valuePaise)}{order.providerOrderRef ? <div className="tiny">Ref {order.providerOrderRef}</div> : null}</td>
+                  <td className="numeric">{order.coins}</td>
+                  <td>
+                    <span className={`badge ${VOUCHER_STATUS[order.status]?.badge ?? ''}`}>{VOUCHER_STATUS[order.status]?.label ?? order.status}</span>
+                    {order.failureReason ? <div className="tiny">{order.failureReason}</div> : null}
+                  </td>
+                  <td>
+                    {order.status === 'issuing' && can('vouchers.manage') ? (
+                      <button type="button" className="btn btn-secondary btn-sm" disabled={check.isPending} onClick={() => check.mutate(order.id)}>Ask provider now</button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+        <Pagination meta={orders.data?.meta} onPage={setPage} />
+      </section>
     </div>
   );
 }

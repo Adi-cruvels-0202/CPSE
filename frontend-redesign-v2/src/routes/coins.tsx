@@ -102,6 +102,7 @@ function CoinsPage() {
             {programme.minOrderPaiseToEarn > 0 ? <li>On orders of {formatPaise(programme.minOrderPaiseToEarn)} or more.</li> : null}
             {programme.expiryDays ? <li>Coins expire {programme.expiryDays} days after they become usable.</li> : null}
             <li>100 coins are worth {formatPaise(programme.coinValuePaise * 100)}. Use them at checkout to pay for part of an order, at any shop that accepts them.</li>
+            {programme.vouchersEnabled ? <li>Or swap them for <Link to="/vouchers" className="underline">brand gift vouchers</Link>.</li> : null}
           </ul>
         )}
       </section>

@@ -121,6 +121,10 @@ anonymous and a boolean when signed in.
 | 409 | `SKU_TAKEN` | The store already uses that SKU, ignoring case. `details.sku` when known |
 | 409 | `INSUFFICIENT_COINS` | A manual coin debit larger than the wallet's usable coins |
 | 409 | `LAST_SUPER_ADMIN` | Demoting or removing the only super admin |
+| 409 | `VOUCHERS_OFF` | Brand vouchers are switched off |
+| 409 | `VOUCHER_UNAVAILABLE` | That brand or face value is not on sale |
+| 409 | `VOUCHER_DAILY_LIMIT` | Over the vouchers-per-day limit |
+| 503 | `VOUCHER_PROVIDER_UNAVAILABLE` | The voucher provider is not set up (no coins are taken) |
 | 409 | `PHONE_TAKEN` | That WhatsApp number is already linked to another CPSE account |
 | 413 | `PAYLOAD_TOO_LARGE` | Body over the configured cap (32kb by default) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Unsupported charset or content encoding |
@@ -139,6 +143,7 @@ refused for a reason the customer can act on":
 | `ITEM_UNAVAILABLE` | An item sold out between the quote and the commit |
 | `VARIANT_REQUIRED` | Added a product that has several options without saying which |
 | `PAYMENT_METHOD_UNAVAILABLE` | The store does not take that payment method. `details.accepts` says what it does take |
+| `INVALID_VOUCHER_BRAND` | Face values for a brand that are empty, too many, or not above zero |
 | `INVALID_REWARD_SETTINGS` | Reward settings that cannot go together, e.g. a milestone count without a bonus |
 | `COINS_UNAVAILABLE` | CPSE coins cannot be used on this order (programme off, shop not taking part, paused, …); `coins.reason` in the quote says which |
 | `BELOW_MIN_REDEEM_COINS` / `ABOVE_MAX_REDEEM_COINS` | Outside the coins allowed on this order; `maxRedeemableCoins` is given |
@@ -973,6 +978,32 @@ Admin settings add `redemptionEnabled` (off by default), `minRedeemCoins`,
 | `PUT /merchant/stores/:storeId/rewards` | Bearer, merchant. `{ acceptsCoins }`. |
 
 The merchant order carries `coins: { used, discountPaise } | null`.
+
+**Brand vouchers bought with coins (migration 0053).** Provider: `mock`
+until Hubble partner access (`VOUCHER_PROVIDER`). The coins are taken in the
+same transaction that creates the voucher order (`create_voucher_order`);
+the provider is then asked to issue with our voucher order id as its
+reference. A definite provider failure returns the coins once
+(`fail_voucher_order`); an unknown outcome (timeout) leaves the voucher
+`issuing` with the coins held, and the `voucher-reconciliation` job (every 2
+minutes) asks the provider and issues or fails it. An order the provider
+never received is retried, and refunded only after 15 minutes. Admin
+settings add `vouchersEnabled` (off by default) and `maxVouchersPerDay`
+(1–100 or null, default 3). Coins for a voucher are `ceil(valuePaise /
+coinValuePaise)`.
+
+| | |
+|---|---|
+| `GET /vouchers` | Bearer, customer. `{ vouchersEnabled, coinValuePaise, availableCoins, redemptionSuspended, brands: [{ id, name, category, description, terms, logoUrl, options: [{ valuePaise, coins }] }] }`. Only switched-on brands; none while vouchers are off. |
+| `POST /me/vouchers` | Bearer, customer. Header `Idempotency-Key` (required). `{ brandId, valuePaise }` → **201** `{ voucher }`. A replayed key returns the same voucher and takes no more coins. Errors: **409 `VOUCHERS_OFF` / `VOUCHER_UNAVAILABLE` / `VOUCHER_DAILY_LIMIT`**, **422 `INSUFFICIENT_COINS` / `COINS_UNAVAILABLE`**, **503 `VOUCHER_PROVIDER_UNAVAILABLE`**. |
+| `GET /me/vouchers` | Bearer, customer. Paged, newest first. `{ vouchers: [{ id, brand: { id, name }, valuePaise, coins, status: issuing\|issued\|failed, code, pin, validUntil, failureReason, createdAt, issuedAt }] }`. `code`/`pin` only once issued, and only to the owner. |
+| `GET /me/vouchers/:voucherId` | Bearer, customer. `{ voucher }`; if still `issuing`, asks the provider first. Someone else's: **404**. |
+| `GET /admin/vouchers/summary` | Bearer, admin (`rewards.view`). `{ summary: { issued, issuing, failed, coinsSpent, valueIssuedPaise } }`. |
+| `GET /admin/vouchers/brands` | Bearer, admin (`rewards.view`). `{ brands: [{ id, provider, providerBrandId, name, category, description, terms, logoUrl, denominationsPaise, isActive, sortOrder }], provider }`. |
+| `POST /admin/vouchers/brands/sync` | Bearer, admin (`vouchers.manage`). Pulls the provider's catalogue: new brands arrive **off**; existing ones keep their on/off and order. `{ brands, provider, sync: { added, updated } }`. Logged. |
+| `PATCH /admin/vouchers/brands/:brandId` | Bearer, admin (`vouchers.manage`). Any of `{ isActive, sortOrder, denominationsPaise (1–20 values) }` → `{ brand }`. Logged with from/to. |
+| `GET /admin/vouchers/orders` | Bearer, admin (`rewards.view`). `?status=issuing\|issued\|failed`. Paged. `{ orders: [{ id, customer, brand, provider, valuePaise, coins, status, providerOrderRef, hasCode, failureReason, attempts, lastAttemptAt, createdAt, issuedAt, failedAt }] }` — never the code itself. |
+| `POST /admin/vouchers/orders/:voucherOrderId/check` | Bearer, admin (`vouchers.manage`). For an `issuing` voucher: asks the provider now. `{ order, outcome }`. Not issuing: **409**. Logged. |
 
 ### Platform admin portal
 

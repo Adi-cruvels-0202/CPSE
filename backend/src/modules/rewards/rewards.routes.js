@@ -67,6 +67,8 @@ adminRewardsRouter.put(
         maxRedeemPaisePerOrder: z.number().int().min(1).max(100_000_000).nullable().optional(),
         minOrderPaiseToRedeem: z.number().int().min(0).max(100_000_000).optional(),
         coinsStackWithCoupons: z.boolean().optional(),
+        vouchersEnabled: z.boolean().optional(),
+        maxVouchersPerDay: z.number().int().min(1).max(100).nullable().optional(),
       })
       .strict()
       .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),

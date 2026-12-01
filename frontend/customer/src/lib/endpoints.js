@@ -152,6 +152,15 @@ export const endpoints = {
     ledger: (query) => api.get('/me/rewards/ledger', { query }),
   },
 
+  // Brand gift vouchers bought with CPSE coins (migration 0053).
+  vouchers: {
+    catalogue: () => api.get('/vouchers'),
+    mine: (query) => api.get('/me/vouchers', { query }),
+    one: (voucherId) => api.get(`/me/vouchers/${voucherId}`),
+    // The key must survive a retry, so the caller makes it once per purchase.
+    buy: (body, idempotencyKey) => api.post('/me/vouchers', body, { idempotencyKey }),
+  },
+
   loyalty: {
     mine: () => api.get('/me/loyalty'),
     store: (storeId) => api.get(`/stores/${storeId}/loyalty`),

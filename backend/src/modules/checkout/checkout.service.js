@@ -136,6 +136,8 @@ export async function buildQuote(
     requestedCoins: redeemCoins ?? 0,
     itemValuePaise: Math.max(itemSubtotal - benefitDiscount, 0),
     couponApplied: Boolean(benefits?.couponRow),
+    // A coupon may say it cannot be combined with coins (migration 0055).
+    couponBlocksCoins: benefits?.couponRow?.stackable_with_coins === false,
   });
   for (const blocker of coinCheck.blockers) blockers.push(blocker);
   const discountPaise = benefitDiscount + coinCheck.coins.discountPaise;

@@ -43,6 +43,11 @@ const toSettings = (row) => ({
   coinsStackWithCoupons: row.coins_stack_with_coupons ?? true,
   vouchersEnabled: row.vouchers_enabled ?? false,
   maxVouchersPerDay: row.max_vouchers_per_day === undefined ? 3 : row.max_vouchers_per_day,
+  referralEnabled: row.referral_enabled ?? false,
+  referrerBonus: row.referrer_bonus ?? 50,
+  refereeBonus: row.referee_bonus ?? 25,
+  referralMinOrderPaise: row.referral_min_order_paise ?? 0,
+  maxReferralsPerCustomer: row.max_referrals_per_customer === undefined ? 50 : row.max_referrals_per_customer,
   updatedAt: row.updated_at,
 });
 
@@ -83,6 +88,11 @@ const COLUMN = {
   coinsStackWithCoupons: 'coins_stack_with_coupons',
   vouchersEnabled: 'vouchers_enabled',
   maxVouchersPerDay: 'max_vouchers_per_day',
+  referralEnabled: 'referral_enabled',
+  referrerBonus: 'referrer_bonus',
+  refereeBonus: 'referee_bonus',
+  referralMinOrderPaise: 'referral_min_order_paise',
+  maxReferralsPerCustomer: 'max_referrals_per_customer',
 };
 
 export async function updateSettings(admin, input) {
@@ -257,7 +267,7 @@ export async function coinsForCheckout(customerId, store, options) {
   }
 }
 
-async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, itemValuePaise, couponApplied = false, alreadyUsedCoins = 0 }) {
+async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, itemValuePaise, couponApplied = false, couponBlocksCoins = false, alreadyUsedCoins = 0 }) {
   const settings = await getSettings();
   const blockers = [];
   const base = { coinValuePaise: settings.coinValuePaise, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: null };
@@ -277,7 +287,7 @@ async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, i
   if (store.shop_category && settings.excludedShopCategories.includes(store.shop_category)) {
     return off('shop_type_excluded', `CPSE coins cannot be used at this kind of shop.`);
   }
-  if (couponApplied && !settings.coinsStackWithCoupons) return off('not_with_coupons', 'CPSE coins cannot be combined with a coupon. Remove one of them.');
+  if (couponApplied && (!settings.coinsStackWithCoupons || couponBlocksCoins)) return off('not_with_coupons', 'CPSE coins cannot be combined with a coupon. Remove one of them.');
   if (itemValuePaise < settings.minOrderPaiseToRedeem) {
     return off('below_min_order', `CPSE coins can be used on orders of ₹${(settings.minOrderPaiseToRedeem / 100).toLocaleString('en-IN')} or more.`);
   }

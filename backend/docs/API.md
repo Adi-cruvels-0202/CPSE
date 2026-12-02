@@ -132,6 +132,9 @@ anonymous and a boolean when signed in.
 | 429 | `OTP_LOCKED` | Five wrong pickup/drop codes on one delivery |
 | 503 | `DELIVERY_PROVIDER_UNAVAILABLE` | A delivery partner is not set up here |
 | 503 | `VOUCHER_PROVIDER_UNAVAILABLE` | The voucher provider is not set up (no coins are taken) |
+| 409 | `COUPON_CODE_TAKEN` | A CPSE coupon already uses that code |
+| 409 | `REFERRALS_OFF` / `REFERRAL_SELF` / `REFERRAL_TOO_LATE` / `REFERRAL_LIMIT` | A referral code that cannot be used (off; your own or same phone; after your first order; used up) |
+| 404 | `REFERRAL_CODE_INVALID` | No such referral code |
 | 409 | `PHONE_TAKEN` | That WhatsApp number is already linked to another CPSE account |
 | 413 | `PAYLOAD_TOO_LARGE` | Body over the configured cap (32kb by default) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Unsupported charset or content encoding |
@@ -153,6 +156,7 @@ refused for a reason the customer can act on":
 | `WRONG_OTP` | The pickup or drop code the rider entered is wrong |
 | `STORE_LOCATION_MISSING` | Delivery asked for a shop with no map location |
 | `INVALID_DELIVERY_SETTINGS` | Delivery settings outside their limits |
+| `INVALID_COUPON` | Coupon details that do not fit together |
 | `INVALID_VOUCHER_BRAND` | Face values for a brand that are empty, too many, or not above zero |
 | `INVALID_REWARD_SETTINGS` | Reward settings that cannot go together, e.g. a milestone count without a bonus |
 | `COINS_UNAVAILABLE` | CPSE coins cannot be used on this order (programme off, shop not taking part, paused, …); `coins.reason` in the quote says which |
@@ -1446,3 +1450,34 @@ called off) is separate from the customer's delivery fee.
 | `POST /admin/riders/:riderId/suspend` | Bearer, admin (`riders.manage`). `{ reason }`. Not while on a delivery (**409**). Takes them offline. Logged. |
 | `POST /admin/riders/:riderId/reinstate` | Bearer, admin (`riders.manage`). `{ reason }`. Logged. |
 | `POST /admin/riders/:riderId/payouts` | Bearer, admin (`payouts.manage`). `{ reference, note? }`. Records a payout made outside the app (no bank details are held) covering **every** unpaid earning; the amount is computed. Nothing owed: **409**. → **201** rider detail. Logged. |
+
+
+### Platform coupons and referrals (migration 0055)
+
+**Platform coupons** (decision D2) live in the same `coupons` table with no
+store (`source: platform`) and go through the same checkout rules and the
+same row-locked re-check in `create_order`. A code is looked up as this
+shop's coupon first, then as a CPSE-wide one. They can be limited to shop
+types (`shopCategories`; else every shop; the order refuses
+`COUPON_INVALID: not_here`), to `audience` `all` / `new` / `returning` judged
+across all of CPSE, and kept apart from coins (`stackableWithCoins: false` →
+the quote's `coins.reason` is `not_with_coupons`). Quote coupons carry
+`isPlatform` and `stackableWithCoins`; the "coupons for you" list includes
+active CPSE coupons. CPSE funds them.
+
+**Referrals.** Admin settings add `referralEnabled` (off by default),
+`referrerBonus` (50), `refereeBonus` (25), `referralMinOrderPaise`,
+`maxReferralsPerCustomer` (50 or null). A new customer enters a friend's code
+before their first order (once; not their own; not the same phone). When that
+first order completes (and meets the minimum), the `reward_referral` trigger
+gives both bonus coins once, with the usual pending window.
+
+| | |
+|---|---|
+| `GET /me/referral` | Bearer, customer. `{ enabled, code, shareUrl, referrerBonus, refereeBonus, minOrderPaise, invited: [{ id, name (first name), status: pending\|rewarded\|rejected, joinedAt, rewardedAt }], referredBy: { status } \| null, canEnterCode }`. The code is made on first ask. |
+| `POST /me/referral/apply` | Bearer, customer. `{ code }` (any case) → the same shape. Errors: **409 `REFERRALS_OFF` / `REFERRAL_SELF` / `REFERRAL_TOO_LATE` / `REFERRAL_LIMIT`**, **404 `REFERRAL_CODE_INVALID`**, **409** a second code. |
+| `GET /admin/coupons` | Bearer, admin (`rewards.view`). `{ coupons: [{ id, code, title, description, discountType, percentOff, amountOffPaise, maxDiscountPaise, minOrderPaise, startsAt, endsAt, maxUses, maxUsesPerCustomer, audience, shopCategories, stackableWithCoins, isActive, uses, discountGivenPaise, createdAt }] }`. |
+| `POST /admin/coupons` | Bearer, admin (`rewards.configure`). `{ code, title, discountType: percent\|flat\|free_delivery, percentOff?, amountOffPaise?, description?, minOrderPaise?, maxDiscountPaise?, startsAt?, endsAt?, maxUses?, maxUsesPerCustomer?, audience?: all\|new\|returning, shopCategories?, stackableWithCoins?, isActive? }` → **201** `{ coupon }`. Taken code: **409 `COUPON_CODE_TAKEN`**. Logged. |
+| `PATCH /admin/coupons/:couponId` | Bearer, admin (`rewards.configure`). Any of the fields after `discountType` (not the code or type). Logged with from/to. |
+| `GET /admin/referrals` | Bearer, admin (`rewards.view`). `?status=pending\|rewarded\|rejected`. Paged. `{ referrals: [{ id, code, status, referrer, referee: { id, name, email, phone }, referrerCoins, refereeCoins, rejectedReason, createdAt, rewardedAt }] }`. |
+| `POST /admin/referrals/:referralId/reject` | Bearer, admin (`rewards.adjust`). `{ reason }`. Pending only (a rewarded one is undone with a wallet adjustment). Logged. |

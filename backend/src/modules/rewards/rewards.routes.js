@@ -69,6 +69,11 @@ adminRewardsRouter.put(
         coinsStackWithCoupons: z.boolean().optional(),
         vouchersEnabled: z.boolean().optional(),
         maxVouchersPerDay: z.number().int().min(1).max(100).nullable().optional(),
+        referralEnabled: z.boolean().optional(),
+        referrerBonus: z.number().int().min(0).max(100000).optional(),
+        refereeBonus: z.number().int().min(0).max(100000).optional(),
+        referralMinOrderPaise: z.number().int().min(0).max(100_000_000).optional(),
+        maxReferralsPerCustomer: z.number().int().min(1).max(10000).nullable().optional(),
       })
       .strict()
       .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),

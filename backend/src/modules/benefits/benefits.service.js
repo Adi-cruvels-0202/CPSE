@@ -20,7 +20,7 @@ import { localDate } from '../../lib/khataAgeing.js';
 export const COUPON_COLUMNS = `
   id, store_id, code, title, description, discount_type, percent_off, amount_off_paise, max_discount_paise,
   min_order_paise, starts_at, ends_at, max_uses, max_uses_per_customer, audience, customer_id,
-  stackable_with_loyalty, is_active, source, created_at, updated_at
+  stackable_with_loyalty, is_active, source, shop_categories, stackable_with_coins, created_at, updated_at
 `;
 export const PROGRAM_COLUMNS = `
   store_id, is_active, earn_points_per_100, point_value_paise, min_order_paise_to_earn, min_redeem_points,
@@ -33,6 +33,7 @@ const fail = (error, message) => {
 
 export const COUPON_REASON_MESSAGES = {
   not_found: 'That code is not valid at this store.',
+  not_here: 'That CPSE coupon does not apply at this kind of shop.',
   inactive: 'That coupon is no longer active.',
   not_started: 'That coupon has not started yet.',
   expired: 'That coupon has expired.',
@@ -89,6 +90,25 @@ export async function customerStanding(store, customerId, now = new Date()) {
   };
 }
 
+/**
+ * For a CPSE-wide coupon: first order / returning are judged across every
+ * shop on CPSE, not just this one.
+ */
+export async function platformStanding(customerId) {
+  const { data, error } = await supabaseAdmin.from('orders').select('status').eq('customer_id', customerId);
+  fail(error, 'Could not check your eligibility.');
+  const rows = data ?? [];
+  const completed = rows.filter((o) => o.status === 'completed').length;
+  const inProgress = rows.filter((o) => !['cancelled', 'rejected', 'pending_payment', 'completed'].includes(o.status)).length;
+  return { completedOrders: completed, isFirstOrder: completed === 0 && inProgress === 0, segment: null, isFollower: false, isBirthdayWeek: false, occasionConsent: false };
+}
+
+async function shopCategoryOf(store) {
+  if (store.shop_category !== undefined) return store.shop_category;
+  const { data } = await supabaseAdmin.from('stores').select('shop_category').eq('id', store.id).maybeSingle();
+  return data?.shop_category ?? null;
+}
+
 /** Within seven days either side of the customer's birthday (month/day), across a year end. */
 export function isBirthdayWeek(customer, today) {
   if (!customer?.birthday_month || !customer?.birthday_day) return false;
@@ -129,6 +149,7 @@ export async function evaluateCoupon(coupon, { store, customerId, standing, subt
   if (now < new Date(coupon.starts_at)) return refuse('not_started');
   if (coupon.ends_at && now >= new Date(coupon.ends_at)) return refuse('expired');
   if (coupon.customer_id && coupon.customer_id !== customerId) return refuse('not_yours');
+  if (!coupon.store_id && coupon.shop_categories?.length && !coupon.shop_categories.includes(await shopCategoryOf(store))) return refuse('not_here');
 
   const uses = await couponUses(coupon.id, customerId);
   if (coupon.max_uses !== null && uses.total >= coupon.max_uses) return refuse('used_up');
@@ -172,8 +193,12 @@ export const toPublicCoupon = (row) => ({
   audience: row.audience,
   isPersonal: Boolean(row.customer_id),
   stackableWithLoyalty: row.stackable_with_loyalty,
+  // A CPSE-wide coupon (migration 0055), funded by CPSE.
+  isPlatform: !row.store_id,
+  stackableWithCoins: row.stackable_with_coins ?? true,
 });
 
+/** This shop's coupon with that code, else a CPSE-wide one. */
 async function findCouponByCode(storeId, code) {
   const { data, error } = await supabaseAdmin
     .from('coupons')
@@ -182,8 +207,18 @@ async function findCouponByCode(storeId, code) {
     .eq('code', code)
     .maybeSingle();
   fail(error, 'Could not check the coupon.');
-  return data ?? null;
+  if (data) return data;
+  const { data: platform, error: platformError } = await supabaseAdmin
+    .from('coupons')
+    .select(COUPON_COLUMNS)
+    .is('store_id', null)
+    .eq('code', code)
+    .maybeSingle();
+  fail(platformError, 'Could not check the coupon.');
+  return platform ?? null;
 }
+
+const standingFor = (coupon, store, customerId, now) => (coupon.store_id ? customerStanding(store, customerId, now) : platformStanding(customerId));
 
 /**
  * The coupons this customer could use here now, with what each would take
@@ -197,12 +232,22 @@ export async function couponsForCustomer(store, customerId, { subtotalPaise = 0,
     .eq('is_active', true)
     .order('created_at', { ascending: false });
   fail(error, 'Could not load coupons.');
+  // CPSE-wide coupons too. Never fails the list: a shop's own coupons still show.
+  let platform = [];
+  try {
+    const res = await supabaseAdmin.from('coupons').select(COUPON_COLUMNS).is('store_id', null).eq('is_active', true).order('created_at', { ascending: false });
+    platform = res.data ?? [];
+  } catch {
+    platform = [];
+  }
 
   const standing = await customerStanding(store, customerId, now);
+  let shopWide = null;
   const result = [];
-  for (const coupon of data ?? []) {
+  for (const coupon of [...(data ?? []), ...platform]) {
     if (coupon.customer_id && coupon.customer_id !== customerId) continue;
-    const verdict = await evaluateCoupon(coupon, { store, customerId, standing, subtotalPaise, deliveryFeePaise, fulfilmentMode, now });
+    if (!coupon.store_id && !shopWide) shopWide = await platformStanding(customerId);
+    const verdict = await evaluateCoupon(coupon, { store, customerId, standing: coupon.store_id ? standing : shopWide, subtotalPaise, deliveryFeePaise, fulfilmentMode, now });
     // Shown when usable now, or when only the basket size stands in the way.
     if (verdict.applies || verdict.reason === 'min_order' || verdict.reason === 'not_delivery') {
       result.push({ ...toPublicCoupon(coupon), applies: verdict.applies, reason: verdict.reason ?? null, message: verdict.message ?? null, discountPaise: verdict.discountPaise ?? 0, waivedDeliveryPaise: verdict.waivedDeliveryPaise ?? 0 });
@@ -227,7 +272,7 @@ export async function evaluateBenefits(store, customerId, { couponCode, redeemPo
     if (!row) {
       blockers.push({ code: 'COUPON_INVALID', reason: 'not_found', message: COUPON_REASON_MESSAGES.not_found });
     } else {
-      const standing = await customerStanding(store, customerId, now);
+      const standing = await standingFor(row, store, customerId, now);
       const verdict = await evaluateCoupon(row, { store, customerId, standing, subtotalPaise, deliveryFeePaise, fulfilmentMode, now });
       coupon = { ...toPublicCoupon(row), applies: verdict.applies, discountPaise: verdict.discountPaise ?? 0, waivedDeliveryPaise: verdict.waivedDeliveryPaise ?? 0, row };
       if (!verdict.applies) {

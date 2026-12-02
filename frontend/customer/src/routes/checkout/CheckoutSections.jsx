@@ -265,7 +265,7 @@ export function Benefits({ coupons, couponCode, onCoupon, loyalty, quoteLoyalty,
           {coupons.map((coupon) => (
             <li key={coupon.id ?? coupon.code}>
               <button type="button" className="coupon-chip" onClick={() => onCoupon(coupon.code)} disabled={disabled}>
-                <strong>{coupon.code}</strong> · {coupon.title}
+                <strong>{coupon.code}</strong>{coupon.isPlatform ? <span className="muted"> (CPSE)</span> : null} · {coupon.title}
                 {coupon.minOrderPaise ? <span className="muted"> (on {formatPaise(coupon.minOrderPaise)}+)</span> : null}
               </button>
             </li>

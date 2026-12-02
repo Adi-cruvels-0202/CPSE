@@ -154,6 +154,12 @@ export const endpoints = {
     ledger: (query) => api.get('/me/rewards/ledger', { query }),
   },
 
+  // Refer a friend (migration 0055).
+  referral: {
+    mine: () => api.get('/me/referral'),
+    apply: (code) => api.post('/me/referral/apply', { code }),
+  },
+
   // Brand gift vouchers bought with CPSE coins (migration 0053).
   vouchers: {
     catalogue: () => api.get('/vouchers'),

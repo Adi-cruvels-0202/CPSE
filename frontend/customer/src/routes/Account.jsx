@@ -89,6 +89,7 @@ export function Account() {
           <AccountLink to="/khata" icon={<LedgerIcon />} label="Khata" />
           <AccountLink to="/coins" icon={<LedgerIcon />} label="CPSE coins" />
           <AccountLink to="/vouchers" icon={<LedgerIcon />} label="Brand vouchers" />
+          <AccountLink to="/refer" icon={<LedgerIcon />} label="Refer a friend" />
           <AccountLink to="/points" icon={<ShopIcon />} label="Shop points" />
         </AccountGroup>
 

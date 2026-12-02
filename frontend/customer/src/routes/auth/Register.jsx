@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { readPendingReferral, savePendingReferral } from '../../lib/pendingReferral.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useSubmit } from '../../hooks/useSubmit.js';
 import { Field, PasswordField } from '../../components/Field.jsx';
@@ -24,6 +25,13 @@ export function Register() {
 
   const [form, setForm] = useState({ email: '', password: '', fullName: '', phone: '' });
   const [confirmationSent, setConfirmationSent] = useState(false);
+  // Joining from a friend's link: keep the code until they are signed in.
+  const [searchParams] = useSearchParams();
+  const refParam = searchParams.get('ref');
+  useEffect(() => {
+    if (refParam) savePendingReferral(refParam);
+  }, [refParam]);
+  const friendCode = refParam ? refParam.trim().toUpperCase() : readPendingReferral();
 
   const update = (key) => (value) => setForm((current) => ({ ...current, [key]: value }));
 
@@ -75,6 +83,11 @@ export function Register() {
         }}
         noValidate
       >
+        {friendCode ? (
+          <p className="notice notice--success" role="status">
+            Joining with a friend's code <strong>{friendCode}</strong>. You both get CPSE coins after your first order.
+          </p>
+        ) : null}
         <FormError error={error} />
 
         <Field

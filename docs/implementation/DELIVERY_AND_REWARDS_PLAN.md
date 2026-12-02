@@ -346,3 +346,18 @@ Tests: backend `tests/integration/coinRedemption.test.js` (9), `tests/integratio
 | Proof-of-delivery photo | ⏳ later | the drop OTP is the proof today |
 
 Tests: backend `tests/integration/delivery.test.js` (17); merchant `tests/delivery.test.tsx`, `tests/admin-delivery.test.tsx`; customer `tests/delivery.test.jsx`.
+
+### Platform coupons and referrals (built)
+
+| Spec item | Done | Where |
+|---|---|---|
+| Platform coupons on the existing engine (D2) | ✅ | migration `0055_platform_coupons_and_referrals.sql`: coupons with no store (`source: platform`); `create_order` accepts them under the same row lock |
+| Any shop or chosen shop types; new / returning across CPSE; percent / flat / free delivery; limits and dates | ✅ | Admin → Rewards → CPSE coupons (original and V2), `rewards.configure`, logged |
+| Stacking with coins | ✅ | `stackableWithCoins`; the quote refuses coins with a coupon that says no |
+| Customers see CPSE coupons at checkout | ✅ | "Coupons you can use" list, marked "(CPSE)" |
+| Referral code per customer, share link | ✅ | `/refer` (original and V2); `/register?ref=CODE` remembers the code and applies it after sign-in |
+| Reward both friends once, after the friend's first completed order | ✅ | `reward_referral` trigger → coin ledger (`bonus`, pending window) |
+| Fraud guards | ✅ | not your own code, not the same phone, before the first order only, once per customer, per-referrer cap; admins can stop a pending referral |
+| Seasonal / category coupons with budgets (campaigns) | ⏳ | coupons have dates and shop types; budgets in ₹ and merchant-funded campaigns are the next step |
+
+Tests: backend `tests/integration/promotions.test.js` (8); customer `tests/refer.test.jsx` (4); admin `tests/admin-rewards.test.tsx`.

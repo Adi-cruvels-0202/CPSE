@@ -7,6 +7,7 @@ import {
   type RewardEntry, type RewardSettings, type VoucherBrand,
 } from './adminApi';
 import { DeliveryPage, RidersPage } from './AdminDelivery';
+import { PlatformCoupons, Referrals } from './AdminPromotions';
 import { ApiError, errorMessage } from '../api/client';
 import { useToast } from '../hooks/useToast';
 import Logo from '../components/brand/Logo';
@@ -755,12 +756,13 @@ function RidersRoute() {
 }
 
 function RewardsPage() {
-  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers'>('rules');
+  const can = useCan();
+  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers' | 'coupons' | 'referrals'>('rules');
   return (
     <div>
       <PageHeader title="Rewards" subtitle="CPSE coins: one wallet per customer, across every shop. Shops' own points are separate." />
-      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }]} />
-      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : <RewardVouchers />}
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'referrals', label: 'Referrals' }]} />
+      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : <Referrals can={can} />}
     </div>
   );
 }
@@ -800,6 +802,11 @@ function RewardRules() {
       coinsStackWithCoupons: s.coinsStackWithCoupons,
       vouchersEnabled: s.vouchersEnabled,
       maxVouchersPerDay: s.maxVouchersPerDay == null ? '' : String(s.maxVouchersPerDay),
+      referralEnabled: s.referralEnabled,
+      referrerBonus: String(s.referrerBonus),
+      refereeBonus: String(s.refereeBonus),
+      referralMinOrder: s.referralMinOrderPaise ? String(s.referralMinOrderPaise / 100) : '',
+      maxReferralsPerCustomer: s.maxReferralsPerCustomer == null ? '' : String(s.maxReferralsPerCustomer),
     });
   }, [settings.data, form]);
 
@@ -843,6 +850,11 @@ function RewardRules() {
       coinsStackWithCoupons: Boolean(form.coinsStackWithCoupons),
       vouchersEnabled: Boolean(form.vouchersEnabled),
       maxVouchersPerDay: blankable(num('maxVouchersPerDay')),
+      referralEnabled: Boolean(form.referralEnabled),
+      referrerBonus: Number(num('referrerBonus') || '0'),
+      refereeBonus: Number(num('refereeBonus') || '0'),
+      referralMinOrderPaise: Math.round(Number(num('referralMinOrder') || '0') * 100),
+      maxReferralsPerCustomer: blankable(num('maxReferralsPerCustomer')),
     });
   };
 
@@ -921,6 +933,18 @@ function RewardRules() {
           </label>
           <div className="rewards-grid">
             {field('maxVouchersPerDay', 'Most vouchers per customer per day', 'Blank = no limit. 1–100.')}
+          </div>
+          <h3 className="admin-section-title">Referrals</h3>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.referralEnabled)} onChange={(e) => set('referralEnabled', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Customers earn coins for inviting friends</span>
+          </label>
+          <div className="rewards-grid">
+            {field('referrerBonus', 'Coins for the customer who invited')}
+            {field('refereeBonus', 'Coins for the new customer')}
+            {field('referralMinOrder', "Friend's first order at least (₹)", 'Blank or 0 = any order.')}
+            {field('maxReferralsPerCustomer', 'Most friends one customer can invite', 'Blank = no limit.')}
           </div>
           <fieldset className="rewards-exclude">
             <legend className="input-label">Shop types that do not earn or take coins</legend>

@@ -13,7 +13,8 @@ const settings = (over: Record<string, unknown> = {}) => ({
   isActive: false, earnCoinsPer100: 2, coinValuePaise: 20, minOrderPaiseToEarn: 0, maxCoinsPerOrder: null, firstOrderBonus: 20,
   milestoneOrders: null, milestoneBonus: 0, pendingDays: 0, expiryDays: null, excludedShopCategories: [], updatedAt: '2026-12-01T00:00:00Z',
   redemptionEnabled: false, minRedeemCoins: 0, maxRedeemPercent: 20, maxRedeemCoinsPerOrder: null, maxRedeemPaisePerOrder: null, minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true,
-  vouchersEnabled: false, maxVouchersPerDay: 3, ...over,
+  vouchersEnabled: false, maxVouchersPerDay: 3,
+  referralEnabled: false, referrerBonus: 50, refereeBonus: 25, referralMinOrderPaise: 0, maxReferralsPerCustomer: 50, ...over,
 });
 const summary = { isActive: false, coinValuePaise: 20, issued: 120, adjustedIn: 10, adjustedOut: 0, reversed: 4, expired: 6, redeemed: 0, outstanding: 120, liabilityPaise: 2400, wallets: 3 };
 const wallet = (over: Record<string, unknown> = {}) => ({
@@ -64,6 +65,7 @@ describe('admin rewards', () => {
       milestoneOrders: 5, milestoneBonus: 50, pendingDays: 0, expiryDays: 365, excludedShopCategories: ['pharmacy'],
       redemptionEnabled: true, minRedeemCoins: 0, maxRedeemPercent: 20, maxRedeemCoinsPerOrder: null, maxRedeemPaisePerOrder: 5000,
       minOrderPaiseToRedeem: 0, coinsStackWithCoupons: true, vouchersEnabled: true, maxVouchersPerDay: 3,
+      referralEnabled: false, referrerBonus: 50, refereeBonus: 25, referralMinOrderPaise: 0, maxReferralsPerCustomer: 50,
     });
     await waitFor(() => text().includes('Customers earn coins with these rules'));
   });
@@ -121,6 +123,34 @@ describe('admin brand vouchers', () => {
     expect(sent.find((r) => r.method === 'PATCH')!.body).toEqual({ isActive: true });
     await click(byText('button', 'Ask provider now'));
     await waitFor(() => text().includes('The provider issued it'));
+  });
+});
+
+describe('admin CPSE coupons', () => {
+  it('creates a CPSE-wide coupon in the API units', async () => {
+    const coupon = (body: any) => ({ id: 'k1', code: body.code, title: body.title, description: null, discountType: body.discountType, percentOff: null, amountOffPaise: body.amountOffPaise,
+      maxDiscountPaise: null, minOrderPaise: body.minOrderPaise, startsAt: '2026-12-02T00:00:00Z', endsAt: null, maxUses: null, maxUsesPerCustomer: 1, audience: body.audience,
+      shopCategories: body.shopCategories ?? null, stackableWithCoins: body.stackableWithCoins, isActive: true, uses: 0, discountGivenPaise: 0, createdAt: '2026-12-02T00:00:00Z' });
+    let created: any = null;
+    const sent = portal([
+      ['GET', /^\/admin\/coupons$/, () => ({ data: { coupons: created ? [created] : [] } })],
+      ['POST', /^\/admin\/coupons$/, (req) => { created = coupon(req.body); return { status: 201, data: { coupon: created } }; }],
+    ]);
+    await render(adminApp(), { path: '/admin/rewards' });
+    await waitFor(() => text().includes('Earning rules'));
+    await click(byText('button', 'CPSE coupons'));
+    await waitFor(() => text().includes('New CPSE coupon'));
+    await type(byLabel('Code'), 'welcome50');
+    await type(byLabel('Title customers see'), '₹50 off your first order');
+    await type(byLabel('Amount off (₹)'), '50');
+    await type(byLabel('Minimum order (₹)'), '200');
+    await type(byLabel('Who can use it') as HTMLSelectElement, 'new');
+    await click(byText('button', 'Create coupon'));
+    await waitFor(() => text().includes('WELCOME50 is live'));
+    expect(sent.find((r) => r.method === 'POST')!.body).toEqual({
+      code: 'WELCOME50', title: '₹50 off your first order', discountType: 'flat', amountOffPaise: 5000, minOrderPaise: 20000,
+      maxUsesPerCustomer: 1, audience: 'new', stackableWithCoins: true,
+    });
   });
 });
 

@@ -67,6 +67,7 @@ function AccountPage() {
     { to: "/khata", label: "Khata", icon: BookOpenText },
     { to: "/coins", label: "CPSE coins", icon: Coins },
     { to: "/vouchers", label: "Brand vouchers", icon: Gift },
+    { to: "/refer", label: "Refer a friend", icon: Gift },
   ];
 
   return (

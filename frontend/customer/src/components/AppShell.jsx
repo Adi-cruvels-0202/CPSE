@@ -8,6 +8,7 @@ import { endpoints } from '../lib/endpoints.js';
 import { readActiveStore } from '../lib/activeStore.js';
 import { readSelectedCity, saveSelectedCity } from '../lib/cityPreference.js';
 import { NearbyOffers } from '../routes/NearbyOffers.jsx';
+import { clearPendingReferral, readPendingReferral } from '../lib/pendingReferral.js';
 import './AppShell.css';
 
 /**
@@ -22,8 +23,24 @@ import './AppShell.css';
  * noise.
  */
 
+/**
+ * Applies a friend's referral code saved from a shared sign-up link, once the
+ * customer is signed in. A definite answer (applied, or refused) clears it; a
+ * network failure keeps it for next time. Renders nothing.
+ */
+function usePendingReferral(isSignedIn) {
+  useEffect(() => {
+    const code = isSignedIn ? readPendingReferral() : null;
+    if (!code) return;
+    endpoints.referral.apply(code).then(clearPendingReferral, (error) => {
+      if (error?.status && error.status < 500) clearPendingReferral();
+    });
+  }, [isSignedIn]);
+}
+
 export function AppShell() {
   const { isSignedIn, customer } = useAuth();
+  usePendingReferral(isSignedIn);
   const location = useLocation();
   const { pathname } = location;
   const navigate = useNavigate();

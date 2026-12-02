@@ -161,6 +161,18 @@ export interface RewardSettings {
   redemptionEnabled: boolean; minRedeemCoins: number; maxRedeemPercent: number; maxRedeemCoinsPerOrder: number | null;
   maxRedeemPaisePerOrder: number | null; minOrderPaiseToRedeem: number; coinsStackWithCoupons: boolean;
   vouchersEnabled: boolean; maxVouchersPerDay: number | null;
+  referralEnabled: boolean; referrerBonus: number; refereeBonus: number; referralMinOrderPaise: number; maxReferralsPerCustomer: number | null;
+}
+export interface PlatformCoupon {
+  id: string; code: string; title: string; description: string | null; discountType: 'percent' | 'flat' | 'free_delivery';
+  percentOff: number | null; amountOffPaise: number | null; maxDiscountPaise: number | null; minOrderPaise: number;
+  startsAt: string; endsAt: string | null; maxUses: number | null; maxUsesPerCustomer: number; audience: 'all' | 'new' | 'returning';
+  shopCategories: string[] | null; stackableWithCoins: boolean; isActive: boolean; uses: number; discountGivenPaise: number; createdAt: string;
+}
+export interface AdminReferral {
+  id: string; code: string; status: 'pending' | 'rewarded' | 'rejected';
+  referrer: { id: string; name?: string | null; email?: string | null; phone?: string | null }; referee: { id: string; name?: string | null; email?: string | null; phone?: string | null };
+  referrerCoins: number; refereeCoins: number; rejectedReason: string | null; createdAt: string; rewardedAt: string | null;
 }
 export interface VoucherBrand {
   id: string; provider: string; providerBrandId: string; name: string; category: string | null; description: string | null;
@@ -258,6 +270,11 @@ export const adminApi = {
     patch<{ brand: VoucherBrand }>(`/admin/vouchers/brands/${brandId}`, body),
   voucherOrders: (params: { status?: string; page?: number }) => send<{ orders: VoucherOrder[] }>({ method: "get", url: "/admin/vouchers/orders", params }),
   checkVoucherOrder: (orderId: string) => post<{ order: VoucherOrder; outcome: string }>(`/admin/vouchers/orders/${orderId}/check`, {}),
+  platformCoupons: () => get<{ coupons: PlatformCoupon[] }>("/admin/coupons"),
+  createPlatformCoupon: (body: Record<string, unknown>) => post<{ coupon: PlatformCoupon }>("/admin/coupons", body),
+  updatePlatformCoupon: (couponId: string, body: Record<string, unknown>) => patch<{ coupon: PlatformCoupon }>(`/admin/coupons/${couponId}`, body),
+  referrals: (params: { status?: string; page?: number }) => send<{ referrals: AdminReferral[] }>({ method: "get", url: "/admin/referrals", params }),
+  rejectReferral: (referralId: string, reason: string) => post<{ rejected: boolean }>(`/admin/referrals/${referralId}/reject`, { reason }),
   deliverySettings: () => get<{ settings: DeliverySettings }>("/admin/delivery/settings"),
   saveDeliverySettings: (body: Partial<Omit<DeliverySettings, 'updatedAt'>>) => put<{ settings: DeliverySettings }>("/admin/delivery/settings", body),
   deliverySummary: () => get<{ summary: DeliverySummary }>("/admin/delivery/summary"),

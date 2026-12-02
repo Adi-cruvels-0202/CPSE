@@ -16,6 +16,7 @@ import {
   WifiOff,
   Store as StoreIcon,
 } from "lucide-react";
+import { clearPendingReferral, readPendingReferral } from "@/lib/cpse/pendingReferral";
 import { cn } from "@/lib/utils";
 import { endpoints } from "@/lib/cpse/endpoints";
 import { useAuth } from "../auth";
@@ -48,9 +49,21 @@ function useOnline() {
 }
 
 /** The customer app frame: sticky header (brand, city, search, account, cart), mobile tab bar, footer. */
+/** Applies a friend's code saved from a shared sign-up link, once signed in. */
+function usePendingReferral(isSignedIn: boolean) {
+  useEffect(() => {
+    const code = isSignedIn ? readPendingReferral() : null;
+    if (!code) return;
+    endpoints.referral.apply(code).then(clearPendingReferral, (error: any) => {
+      if (error?.status && error.status < 500) clearPendingReferral();
+    });
+  }, [isSignedIn]);
+}
+
 export function CustomerShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const { isSignedIn } = useAuth();
+  usePendingReferral(isSignedIn);
   const online = useOnline();
 
   const routeSlug = pathname.match(/^\/store\/([^/]+)/)?.[1] ?? null;
@@ -182,6 +195,7 @@ function AccountMenu() {
         <MenuLink to="/khata" icon={<BookOpenText />} label="Khata" />
         <MenuLink to="/coins" icon={<Coins />} label="CPSE coins" />
         <MenuLink to="/vouchers" icon={<Gift />} label="Brand vouchers" />
+        <MenuLink to="/refer" icon={<Gift />} label="Refer a friend" />
         <MenuLink to="/account/addresses" icon={<MapPinned />} label="Addresses" />
         <MenuLink to="/account" icon={<UserRound />} label="Account & preferences" />
         <DropdownMenuSeparator />

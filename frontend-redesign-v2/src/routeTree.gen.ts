@@ -17,6 +17,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as MerchantRouteImport } from './routes/merchant'
 import { Route as MockPaymentRouteImport } from './routes/mock-payment'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as ReferRouteImport } from './routes/refer'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RiderRouteImport } from './routes/rider'
@@ -111,6 +112,11 @@ const MockPaymentRoute = MockPaymentRouteImport.update({
 const NotificationsRoute = NotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReferRoute = ReferRouteImport.update({
+  id: '/refer',
+  path: '/refer',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RegisterRoute = RegisterRouteImport.update({
@@ -404,6 +410,7 @@ export interface FileRoutesByFullPath {
   '/merchant': typeof MerchantRouteWithChildren
   '/mock-payment': typeof MockPaymentRoute
   '/notifications': typeof NotificationsRoute
+  '/refer': typeof ReferRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/rider': typeof RiderRoute
@@ -468,6 +475,7 @@ export interface FileRoutesByTo {
   '/merchant': typeof MerchantShellIndexRoute
   '/mock-payment': typeof MockPaymentRoute
   '/notifications': typeof NotificationsRoute
+  '/refer': typeof ReferRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/rider': typeof RiderRoute
@@ -532,6 +540,7 @@ export interface FileRoutesById {
   '/merchant': typeof MerchantRouteWithChildren
   '/mock-payment': typeof MockPaymentRoute
   '/notifications': typeof NotificationsRoute
+  '/refer': typeof ReferRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
   '/rider': typeof RiderRoute
@@ -599,6 +608,7 @@ export interface FileRouteTypes {
     | '/merchant'
     | '/mock-payment'
     | '/notifications'
+    | '/refer'
     | '/register'
     | '/reset-password'
     | '/rider'
@@ -663,6 +673,7 @@ export interface FileRouteTypes {
     | '/merchant'
     | '/mock-payment'
     | '/notifications'
+    | '/refer'
     | '/register'
     | '/reset-password'
     | '/rider'
@@ -726,6 +737,7 @@ export interface FileRouteTypes {
     | '/merchant'
     | '/mock-payment'
     | '/notifications'
+    | '/refer'
     | '/register'
     | '/reset-password'
     | '/rider'
@@ -792,6 +804,7 @@ export interface RootRouteChildren {
   MerchantRoute: typeof MerchantRouteWithChildren
   MockPaymentRoute: typeof MockPaymentRoute
   NotificationsRoute: typeof NotificationsRoute
+  ReferRoute: typeof ReferRoute
   RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   RiderRoute: typeof RiderRoute
@@ -870,6 +883,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/notifications'
       preLoaderRoute: typeof NotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refer': {
+      id: '/refer'
+      path: '/refer'
+      fullPath: '/refer'
+      preLoaderRoute: typeof ReferRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/register': {
@@ -1367,6 +1387,7 @@ const rootRouteChildren: RootRouteChildren = {
   MerchantRoute: MerchantRouteWithChildren,
   MockPaymentRoute: MockPaymentRoute,
   NotificationsRoute: NotificationsRoute,
+  ReferRoute: ReferRoute,
   RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   RiderRoute: RiderRoute,

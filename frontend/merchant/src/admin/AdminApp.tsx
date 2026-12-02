@@ -6,6 +6,7 @@ import {
   type AdminAccount, type AdminAction, type AdminMe, type AdminStoreRow, type ReviewRow,
   type RewardEntry, type RewardSettings, type VoucherBrand,
 } from './adminApi';
+import { DeliveryPage, RidersPage } from './AdminDelivery';
 import { ApiError, errorMessage } from '../api/client';
 import { useToast } from '../hooks/useToast';
 import Logo from '../components/brand/Logo';
@@ -39,6 +40,8 @@ const NAV: { to: string; label: string; icon: ReactNode; permission: string }[] 
   { to: '/admin/accounts', label: 'Accounts', icon: <IconUser size={18} />, permission: 'accounts.view' },
   { to: '/admin/support', label: 'Escalated support', icon: <IconClipboard size={18} />, permission: 'support.handle' },
   { to: '/admin/rewards', label: 'Rewards', icon: <IconTag size={18} />, permission: 'rewards.view' },
+  { to: '/admin/delivery', label: 'Delivery', icon: <IconStore size={18} />, permission: 'delivery.view' },
+  { to: '/admin/riders', label: 'Riders', icon: <IconUser size={18} />, permission: 'delivery.view' },
   { to: '/admin/admins', label: 'Admins', icon: <IconUser size={18} />, permission: 'admins.manage' },
   { to: '/admin/log', label: 'Activity log', icon: <IconHistory size={18} />, permission: 'log.view' },
 ];
@@ -104,6 +107,8 @@ export default function AdminApp() {
               <Route path="accounts" element={<Gate permission="accounts.view"><AccountsPage /></Gate>} />
               <Route path="support" element={<Gate permission="support.handle"><SupportQueue /></Gate>} />
               <Route path="rewards" element={<Gate permission="rewards.view"><RewardsPage /></Gate>} />
+              <Route path="delivery" element={<Gate permission="delivery.view"><DeliveryRoute /></Gate>} />
+              <Route path="riders" element={<Gate permission="delivery.view"><RidersRoute /></Gate>} />
               <Route path="admins" element={<Gate permission="admins.manage"><AdminsPage /></Gate>} />
               <Route path="log" element={<Gate permission="log.view"><LogPage /></Gate>} />
               <Route path="*" element={<Navigate to={nav[0]?.to ?? '/admin/overview'} replace />} />
@@ -739,6 +744,16 @@ const SHOP_TYPE_LABELS: Record<string, string> = {
 };
 
 /** Rules for earning CPSE coins, what is outstanding, and every customer's wallet. */
+function DeliveryRoute() {
+  const can = useCan();
+  return <DeliveryPage can={can} />;
+}
+
+function RidersRoute() {
+  const can = useCan();
+  return <RidersPage can={can} />;
+}
+
 function RewardsPage() {
   const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers'>('rules');
   return (

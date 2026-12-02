@@ -93,6 +93,8 @@ export const endpoints = {
     createGroup: (body, idempotencyKey) => afterCartMutation(api.post('/orders/group', body, { idempotencyKey })),
     list: (query) => api.get('/orders', { query }),
     get: (id) => api.get(`/orders/${id}`),
+    // CPSE delivery tracking (migration 0054): rider, status, the code to give them.
+    delivery: (id) => api.get(`/orders/${id}/delivery`),
     cancel: (id, body) => api.post(`/orders/${id}/cancel`, body ?? {}),
     receipt: (id) => api.get(`/orders/${id}/receipt`),
     reorder: (id) => afterCartMutation(api.post(`/orders/${id}/reorder`, undefined)),

@@ -6,7 +6,7 @@ import { http } from '../src/api/client';
 import { writeSession } from '../src/lib/session';
 import {
   refundApi, substitutionApi, inboxApi, verificationApi, khataApi, catalogueOpsApi, purchaseApi,
-  crmApi, loyaltyApi, couponApi, offerApi, storeCoinsApi, messagingApi, automationApi, intelligenceApi,
+  crmApi, loyaltyApi, couponApi, offerApi, storeCoinsApi, deliveryApi, messagingApi, automationApi, intelligenceApi,
 } from '../src/api/ops';
 import { inventoryApi } from '../src/api/endpoints';
 import { adminApi, adminHttp, writeAdminSession } from '../src/admin/adminApi';
@@ -109,6 +109,9 @@ const CALLS: [string, () => Promise<unknown>][] = [
   ['loyalty.members', () => loyaltyApi.members(S)],
   ['storeCoins.get', () => storeCoinsApi.get(S)],
   ['storeCoins.save', () => storeCoinsApi.save(S, { acceptsCoins: false })],
+  ['delivery.get', () => deliveryApi.get(S, ID)],
+  ['delivery.request', () => deliveryApi.request(S, ID)],
+  ['delivery.cancel', () => deliveryApi.cancel(S, ID, 'Customer will collect')],
   ['coupons.list', () => couponApi.list(S)],
   ['coupons.create', () => couponApi.create(S, { code: 'X' })],
   ['coupons.update', () => couponApi.update(S, ID, { isActive: false })],
@@ -157,7 +160,7 @@ describe('merchant operations client ↔ backend docs/API.md', () => {
   });
 
   it('covers every function the module exports', () => {
-    const modules = { refundApi, substitutionApi, inboxApi, verificationApi, khataApi, catalogueOpsApi, purchaseApi, crmApi, loyaltyApi, couponApi, offerApi, storeCoinsApi, messagingApi, automationApi, intelligenceApi };
+    const modules = { refundApi, substitutionApi, inboxApi, verificationApi, khataApi, catalogueOpsApi, purchaseApi, crmApi, loyaltyApi, couponApi, offerApi, storeCoinsApi, deliveryApi, messagingApi, automationApi, intelligenceApi };
     const total = Object.values(modules).reduce((n, m) => n + Object.keys(m).length, 0);
     expect(CALLS).toHaveLength(total);
   });
@@ -199,6 +202,23 @@ describe('reviewer console client ↔ backend docs/API.md', () => {
     ['admin.updateVoucherBrand', () => adminApi.updateVoucherBrand(ID, { isActive: true })],
     ['admin.voucherOrders', () => adminApi.voucherOrders({ status: 'issuing' })],
     ['admin.checkVoucherOrder', () => adminApi.checkVoucherOrder(ID)],
+    ['admin.deliverySettings', () => adminApi.deliverySettings()],
+    ['admin.saveDeliverySettings', () => adminApi.saveDeliverySettings({ isActive: true })],
+    ['admin.deliverySummary', () => adminApi.deliverySummary()],
+    ['admin.deliveryProviders', () => adminApi.deliveryProviders()],
+    ['admin.updateDeliveryProvider', () => adminApi.updateDeliveryProvider('rapido', { isEnabled: true })],
+    ['admin.deliveryZones', () => adminApi.deliveryZones()],
+    ['admin.createDeliveryZone', () => adminApi.createDeliveryZone({ name: 'Model Town', city: null, centreLat: 30.9, centreLng: 75.85, radiusKm: 5, isActive: true })],
+    ['admin.updateDeliveryZone', () => adminApi.updateDeliveryZone(ID, { name: 'Model Town', city: null, centreLat: 30.9, centreLng: 75.85, radiusKm: 5, isActive: false })],
+    ['admin.deliveries', () => adminApi.deliveries({ status: 'open' })],
+    ['admin.delivery', () => adminApi.delivery(ID)],
+    ['admin.assignDelivery', () => adminApi.assignDelivery(ID, ID)],
+    ['admin.cancelDelivery', () => adminApi.cancelDelivery(ID, 'Shop closed')],
+    ['admin.riders', () => adminApi.riders({ status: 'applied' })],
+    ['admin.rider', () => adminApi.rider(ID)],
+    ['admin.riderDocumentUrl', () => adminApi.riderDocumentUrl(ID, ID)],
+    ['admin.decideRider', () => adminApi.decideRider(ID, 'approve')],
+    ['admin.recordRiderPayout', () => adminApi.recordRiderPayout(ID, { reference: 'UPI-1' })],
     ['admin.team', () => adminApi.team()],
     ['admin.addAdmin', () => adminApi.addAdmin('p@cpse.test', 'finance')],
     ['admin.changeAdminRole', () => adminApi.changeAdminRole(ID, 'support', 'Moved team')],

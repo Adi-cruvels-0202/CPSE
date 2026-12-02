@@ -9,6 +9,7 @@ import { formatPaise } from "@/lib/cpse/money";
 import { formatWhen, isTerminal, meaningFor, paymentFor, REFUND_WORKING_DAYS } from "@/lib/cpse/orderStatus";
 import { RequireAuth } from "@/customer/RequireAuth";
 import { cpse } from "@/customer/hooks";
+import { DeliveryTracking } from "@/customer/components/DeliveryTracking";
 import { SmartImage } from "@/components/cpse/SmartImage";
 import { OrderStamp, Stamp } from "@/components/cpse/Stamp";
 import { ErrorState, InlineError, Skel } from "@/components/cpse/States";
@@ -257,6 +258,7 @@ function OrderPage() {
                 . It has been taken off your bill.
               </p>
             ) : null}
+            {order.fulfilmentMode === "delivery" ? <DeliveryTracking orderId={order.id} onMoved={() => query.refetch()} /> : null}
             {order.coins?.earned ? (
               <p className="mt-3 rounded-lg bg-success/10 px-3 py-2 text-sm" role="status">
                 This order earned you <strong>{order.coins.earned} CPSE coins</strong>

@@ -8,3 +8,14 @@
 .short-editor .tiny { flex: 1 1 260px; }
 .short-editor__buttons { display: flex; gap: var(--space-2); margin-left: auto; }
 .short-summary { margin-top: var(--space-2); font-size: var(--text-sm); color: var(--color-warning-text, #8a5a00); }
+
+/* CPSE delivery panel (order details) */
+.delivery-panel { margin-top: var(--space-6); padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); display: grid; gap: var(--space-3); }
+.delivery-panel__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.delivery-panel__head h3 { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); font-weight: var(--font-semibold); }
+.delivery-panel__body { display: grid; gap: var(--space-2); }
+.delivery-panel__otp { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-bg-alt); font-size: var(--text-sm); }
+.delivery-panel__otp strong { font-size: 1.5rem; letter-spacing: 0.2em; }
+.delivery-panel__timeline { margin: 0; padding-left: var(--space-5); font-size: var(--text-xs); color: var(--color-text-secondary); }
+.delivery-panel__actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.delivery-panel__cancel { display: grid; gap: var(--space-2); }

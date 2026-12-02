@@ -136,6 +136,39 @@ export interface VoucherOrder {
   valuePaise: number; coins: number; status: 'issuing' | 'issued' | 'failed'; providerOrderRef: string | null; hasCode: boolean;
   failureReason: string | null; attempts: number; lastAttemptAt: string | null; createdAt: string; issuedAt: string | null; failedAt: string | null;
 }
+// ── Delivery network (migration 0054) ──────────────────────────────────────
+export interface DeliverySettings {
+  isActive: boolean; selection: 'own_fleet_first' | 'cheapest' | 'fastest'; offerTimeoutSeconds: number; maxOfferAttempts: number;
+  searchRadiusKm: number; avgSpeedKmph: number; riderBasePaise: number; riderPerKmPaise: number; riderCancelPaise: number; updatedAt: string;
+}
+export interface DeliveryProvider { code: string; name: string; isEnabled: boolean; priority: number; maxCostPaise: number | null; maxEtaMinutes: number | null }
+export interface DeliveryZone { id: string; name: string; city: string | null; centreLat: number; centreLng: number; radiusKm: number; isActive: boolean }
+export interface AdminDelivery {
+  id: string; orderId: string; storeId: string; status: string; statusLabel: string; provider: string | null; providerLabel: string | null;
+  distanceKm: number | null; failureReason: string | null; cancelReason: string | null; bookingRef: string | null;
+  rider: { id: string | null; name: string | null; phone: string | null; vehicleType: string | null; vehicleNumber: string | null } | null;
+  providerCostPaise: number | null; timeline: { status: string; label: string; source: string; note: string | null; at: string }[];
+  createdAt: string; assignedAt: string | null; pickedUpAt: string | null; deliveredAt: string | null; storeName?: string | null; orderNumber?: string | null;
+}
+export interface AdminDeliveryDetail {
+  delivery: AdminDelivery;
+  quotes: { provider: string; providerLabel: string; serviceable: boolean; pricePaise: number | null; etaMinutes: number | null; reason: string | null; chosen: boolean; at: string }[];
+  offers: { id: string; rider: { id: string; name: string | null }; status: string; distanceKm: number | null; offeredAt: string; respondedAt: string | null; by: string }[];
+}
+export interface DeliverySummary {
+  lastSevenDays: { total: number; byStatus: Record<string, number>; byProvider: Record<string, { total: number; delivered: number; failed: number; cancelled: number }> };
+  open: number; riders: { applied: number; approved: number; online: number };
+}
+export interface AdminRider {
+  id: string; fullName: string; phone: string; vehicleType: string; vehicleNumber: string | null; emergencyContactName: string | null; emergencyContactPhone: string | null;
+  status: 'applied' | 'approved' | 'rejected' | 'suspended'; statusLabel: string; statusReason: string | null; isOnline: boolean; lastSeenAt: string | null;
+  missingDocuments: string[]; createdAt: string; onDelivery?: boolean; email?: string | null;
+}
+export interface AdminRiderDetail {
+  rider: AdminRider;
+  documents: { id: string; type: string; label: string; mimeType: string; uploadedAt: string }[];
+  earnings: { summary: { unpaidPaise: number; paidPaise: number; todayPaise: number; deliveries: number }; payouts: { id: string; amountPaise: number; earningsCount: number; reference: string; note: string | null; at: string }[] };
+}
 export interface VoucherSummary { issued: number; issuing: number; failed: number; coinsSpent: number; valueIssuedPaise: number }
 export interface RewardWallet {
   available: number; pending: number; reserved: number; lifetimeEarned: number; lifetimeRedeemed: number; lifetimeExpired: number;
@@ -190,6 +223,24 @@ export const adminApi = {
     patch<{ brand: VoucherBrand }>(`/admin/vouchers/brands/${brandId}`, body),
   voucherOrders: (params: { status?: string; page?: number }) => send<{ orders: VoucherOrder[] }>({ method: 'get', url: '/admin/vouchers/orders', params }),
   checkVoucherOrder: (orderId: string) => post<{ order: VoucherOrder; outcome: string }>(`/admin/vouchers/orders/${orderId}/check`, {}),
+  deliverySettings: () => get<{ settings: DeliverySettings }>('/admin/delivery/settings'),
+  saveDeliverySettings: (body: Partial<Omit<DeliverySettings, 'updatedAt'>>) => put<{ settings: DeliverySettings }>('/admin/delivery/settings', body),
+  deliverySummary: () => get<{ summary: DeliverySummary }>('/admin/delivery/summary'),
+  deliveryProviders: () => get<{ providers: DeliveryProvider[] }>('/admin/delivery/providers'),
+  updateDeliveryProvider: (code: string, body: Partial<Omit<DeliveryProvider, 'code' | 'name'>>) => patch<{ provider: DeliveryProvider }>('/admin/delivery/providers', { code, ...body }),
+  deliveryZones: () => get<{ zones: DeliveryZone[] }>('/admin/delivery/zones'),
+  createDeliveryZone: (body: Omit<DeliveryZone, 'id'>) => post<{ zone: DeliveryZone }>('/admin/delivery/zones', body),
+  updateDeliveryZone: (zoneId: string, body: Omit<DeliveryZone, 'id'>) => put<{ zone: DeliveryZone }>(`/admin/delivery/zones/${zoneId}`, body),
+  deliveries: (params: { status?: string; page?: number }) => send<{ deliveries: AdminDelivery[] }>({ method: 'get', url: '/admin/delivery/requests', params }),
+  delivery: (requestId: string) => get<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}`),
+  assignDelivery: (requestId: string, riderId: string) => post<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}/assign`, { riderId }),
+  cancelDelivery: (requestId: string, reason: string) => post<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}/cancel`, { reason }),
+  riders: (params: { status?: string; search?: string; page?: number }) => send<{ riders: AdminRider[] }>({ method: 'get', url: '/admin/riders', params }),
+  rider: (riderId: string) => get<AdminRiderDetail>(`/admin/riders/${riderId}`),
+  riderDocumentUrl: (riderId: string, documentId: string) => get<{ url: string; expiresInSeconds: number }>(`/admin/riders/${riderId}/documents/${documentId}/url`),
+  decideRider: (riderId: string, decision: 'approve' | 'reject' | 'suspend' | 'reinstate', reason?: string) =>
+    post<AdminRiderDetail>(`/admin/riders/${riderId}/${decision}`, reason ? { reason } : {}),
+  recordRiderPayout: (riderId: string, body: { reference: string; note?: string }) => post<AdminRiderDetail>(`/admin/riders/${riderId}/payouts`, body),
   team: () => get<Team>('/admin/admins'),
   addAdmin: (email: string, role: string) => post<Team>('/admin/admins', { email, role }),
   changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),

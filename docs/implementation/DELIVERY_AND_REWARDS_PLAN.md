@@ -324,3 +324,25 @@ field names in `hubble.provider.js`, set `VOUCHER_PROVIDER=hubble` and the
 `HUBBLE_*` variables, sync the catalogue, and turn brands on one by one.
 
 Tests: backend `tests/integration/coinRedemption.test.js` (9), `tests/integration/vouchers.test.js` (14); customer `tests/checkout.test.jsx` (coins), `tests/vouchers.test.jsx` (5); admin `tests/admin-rewards.test.tsx`.
+
+### Delivery network (built — Rapido and Uber Direct on mock partners)
+
+| Spec item | Done | Where |
+|---|---|---|
+| Own fleet as first-class provider; orchestrator with a provider interface | ✅ | migration `0054_delivery_network.sql`; `src/modules/delivery/delivery.service.js`, `providers/` |
+| Merchant requests delivery; one open request per order (no double booking) | ✅ | "Request CPSE delivery" in order details (original and V2); unique partial index |
+| Quote every option, choose by rule (own riders first / cheapest / fastest), cost and time limits | ✅ | `delivery_quotes`, Admin → Delivery → Rules, partners & zones |
+| Auto-allocation: nearest free online rider, timed offers, decline/timeout → next rider → partner | ✅ | `delivery_assignments`, `accept_delivery_offer` (row-locked), `delivery-reconciliation` job (30 s) |
+| Manual assign / cancel by operations | ✅ | Admin → Delivery (`delivery.manage`) |
+| Delivery status drives the order (D4); shop cannot move it meanwhile | ✅ | picked up → out for delivery, delivered → completed via `transitionOrder` (`changed_by: delivery`) |
+| Pickup and drop OTPs, attempt lock | ✅ | shop sees the pickup code; customer sees the drop code; 5 wrong → locked |
+| Customer tracking (status, rider first name, masked phone, code) | ✅ | order page (original and V2) |
+| Rider registration, KYC documents (private storage), admin approval / suspension | ✅ | `/rider` app (original build `dist-rider`, and `/v2/rider`); Admin → Riders (`riders.manage`) |
+| Rider app: online/offline + location, offers accept/decline, pickup/drop, can't-deliver, history, earnings | ✅ | `src/rider/RiderApp.tsx` (both apps) |
+| Rider earnings separate from customer fee; payouts recorded without bank details (D6) | ✅ | `rider_earnings`, `rider_payouts`; `payouts.manage` (finance) |
+| Partner webhooks: signature, dedupe, never backwards; reconciliation of lost booking answers | ✅ | `delivery_webhook_events`; `POST /delivery/webhooks/:provider` |
+| Cancelled/rejected order calls off its delivery | ✅ | hook in `transitionOrder` + reconciliation sweep |
+| Rapido / Uber Direct live | ⏳ partner access | `rapido.provider.js` (placeholder paths), `uber.provider.js` (from Uber's published API) — confirm, then `RAPIDO_MODE=live` / `UBER_DIRECT_MODE=live` |
+| Proof-of-delivery photo | ⏳ later | the drop OTP is the proof today |
+
+Tests: backend `tests/integration/delivery.test.js` (17); merchant `tests/delivery.test.tsx`, `tests/admin-delivery.test.tsx`; customer `tests/delivery.test.jsx`.

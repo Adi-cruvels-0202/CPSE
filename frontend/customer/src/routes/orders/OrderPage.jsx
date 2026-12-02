@@ -15,6 +15,7 @@ import { RemoteImage } from '../../components/RemoteImage.jsx';
 import { ErrorState, LoadingBlock, Skeleton } from '../../components/states/States.jsx';
 import { FormError } from '../../components/FormError.jsx';
 import { OrderTimeline } from './OrderTimeline.jsx';
+import { DeliveryTracking } from './DeliveryTracking.jsx';
 import { RefundSection, SubstitutionSection, substitutionPreferenceLabel } from './OrderExtras.jsx';
 import './Orders.css';
 
@@ -215,6 +216,8 @@ export function OrderPage() {
       </section>
 
       <Fulfilment order={order} />
+
+      {order.fulfilmentMode === 'delivery' ? <DeliveryTracking orderId={order.id} onDelivered={refetch} /> : null}
 
       {order.coins?.earned ? (
         <p className="notice notice--success" role="status">

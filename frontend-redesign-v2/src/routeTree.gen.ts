@@ -19,6 +19,7 @@ import { Route as MockPaymentRouteImport } from './routes/mock-payment'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as RiderRouteImport } from './routes/rider'
 import { Route as SavedRouteImport } from './routes/saved'
 import { Route as VouchersRouteImport } from './routes/vouchers'
 import { Route as AccountIndexRouteImport } from './routes/account.index'
@@ -120,6 +121,11 @@ const RegisterRoute = RegisterRouteImport.update({
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
   id: '/reset-password',
   path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RiderRoute = RiderRouteImport.update({
+  id: '/rider',
+  path: '/rider',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SavedRoute = SavedRouteImport.update({
@@ -400,6 +406,7 @@ export interface FileRoutesByFullPath {
   '/notifications': typeof NotificationsRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rider': typeof RiderRoute
   '/saved': typeof SavedRoute
   '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
@@ -463,6 +470,7 @@ export interface FileRoutesByTo {
   '/notifications': typeof NotificationsRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rider': typeof RiderRoute
   '/saved': typeof SavedRoute
   '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
@@ -526,6 +534,7 @@ export interface FileRoutesById {
   '/notifications': typeof NotificationsRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rider': typeof RiderRoute
   '/saved': typeof SavedRoute
   '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
@@ -592,6 +601,7 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/register'
     | '/reset-password'
+    | '/rider'
     | '/saved'
     | '/vouchers'
     | '/account/addresses'
@@ -655,6 +665,7 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/register'
     | '/reset-password'
+    | '/rider'
     | '/saved'
     | '/vouchers'
     | '/account/addresses'
@@ -717,6 +728,7 @@ export interface FileRouteTypes {
     | '/notifications'
     | '/register'
     | '/reset-password'
+    | '/rider'
     | '/saved'
     | '/vouchers'
     | '/account/addresses'
@@ -782,6 +794,7 @@ export interface RootRouteChildren {
   NotificationsRoute: typeof NotificationsRoute
   RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  RiderRoute: typeof RiderRoute
   SavedRoute: typeof SavedRoute
   VouchersRoute: typeof VouchersRoute
   AccountAddressesRoute: typeof AccountAddressesRoute
@@ -871,6 +884,13 @@ declare module '@tanstack/react-router' {
       path: '/reset-password'
       fullPath: '/reset-password'
       preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/rider': {
+      id: '/rider'
+      path: '/rider'
+      fullPath: '/rider'
+      preLoaderRoute: typeof RiderRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/saved': {
@@ -1349,6 +1369,7 @@ const rootRouteChildren: RootRouteChildren = {
   NotificationsRoute: NotificationsRoute,
   RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  RiderRoute: RiderRoute,
   SavedRoute: SavedRoute,
   VouchersRoute: VouchersRoute,
   AccountAddressesRoute: AccountAddressesRoute,

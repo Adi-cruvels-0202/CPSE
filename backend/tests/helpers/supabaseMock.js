@@ -115,6 +115,19 @@ const KNOWN_TABLES = [
   'job_runs',
   'recurring_tasks',
   'customer_reminders',
+  // The delivery network (migration 0054); exercised by the integration suite.
+  'riders',
+  'rider_documents',
+  'rider_earnings',
+  'rider_payouts',
+  'delivery_settings',
+  'delivery_providers',
+  'delivery_zones',
+  'delivery_requests',
+  'delivery_quotes',
+  'delivery_assignments',
+  'delivery_status_history',
+  'delivery_webhook_events',
 ];
 
 /**

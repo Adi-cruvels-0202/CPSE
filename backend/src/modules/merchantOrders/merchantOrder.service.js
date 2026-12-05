@@ -1,5 +1,5 @@
 import { supabaseAdmin } from '../../lib/supabase.js';
-import { conflict, internal, notFound, unprocessable } from '../../lib/errors.js';
+import { AppError, conflict, internal, notFound, unprocessable } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
 import * as customerNotifications from '../notifications/notification.service.js';
 import { STATUS_LABELS, ORDER_STATUSES } from '../orders/order.state.js';
@@ -21,7 +21,7 @@ const ORDER_COLUMNS = `
   id, order_number, store_id, customer_id, fulfilment_mode, status, payment_status,
   payment_method, cancelled_by, substitution_preference, delivery_address, subtotal_paise, discount_paise, delivery_fee_paise, tax_paise,
   total_paise, customer_note, cancellation_reason, placed_at, accepted_at, rejected_at,
-  completed_at, cancelled_at, created_at, updated_at, items_changed_at
+  completed_at, cancelled_at, created_at, updated_at, items_changed_at, coins_redeemed, coin_discount_paise
 `;
 
 // ── What the merchant may do ─────────────────────────────────────────────────
@@ -118,6 +118,8 @@ function toSummary(row, { customer, itemCount }) {
       totalPaise: row.total_paise,
     },
     itemCount,
+    // CPSE coins the customer used (migration 0052); the platform pays for the discount.
+    coins: row.coins_redeemed > 0 ? { used: row.coins_redeemed, discountPaise: row.coin_discount_paise } : null,
     placedAt: row.placed_at,
     acceptedAt: row.accepted_at ?? null,
     completedAt: row.completed_at ?? null,
@@ -247,6 +249,20 @@ export async function listOrders(store, { status, fulfilmentMode, from, to, page
 async function act(store, orderId, action, toStatus, { note = null, patch = {} } = {}) {
   const row = await findStoreOrder(store, orderId);
   assertAllowed(row, action);
+  // While a CPSE rider or partner has the delivery, the delivery moves the
+  // order (picked up → out for delivery, delivered → completed), not the shop.
+  if (row.fulfilment_mode === 'delivery' && ['out_for_delivery', 'completed'].includes(toStatus)) {
+    let open = null;
+    try {
+      const { openRequestFor } = await import('../delivery/delivery.service.js');
+      open = await openRequestFor(row.id);
+    } catch {
+      open = null;
+    }
+    if (open) {
+      throw new AppError(409, 'DELIVERY_IN_PROGRESS', 'A delivery rider is handling this order; it updates by itself. Cancel the delivery to deliver it yourself.');
+    }
+  }
   await transitionOrder(row, toStatus, { changedBy: 'store', note, patch });
   return getOrder(store, orderId);
 }

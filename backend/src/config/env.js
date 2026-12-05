@@ -94,6 +94,45 @@ const envSchema = z.object({
   WHATSAPP_ORDER_TEMPLATE: z.string().trim().min(1).optional(),
   WHATSAPP_TEMPLATE_LANGUAGE: z.string().trim().min(2).default('en'),
 
+  // Brand gift vouchers bought with CPSE coins (src/modules/vouchers).
+  // 'mock' issues test codes and is refused in production unless
+  // VOUCHER_MOCK_ALLOWED=true (a demo deployment); 'hubble' needs the Hubble
+  // partner credentials below.
+  VOUCHER_PROVIDER: z.enum(['mock', 'hubble']).default('mock'),
+  VOUCHER_MOCK_ALLOWED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // How the MOCK provider answers: 'issue' (default), 'fail' (declines every
+  // voucher) or 'timeout' (issues but the answer is lost, so the
+  // reconciliation job has to find it). Ignored by Hubble.
+  VOUCHER_MOCK_MODE: z.enum(['issue', 'fail', 'timeout']).default('issue'),
+  HUBBLE_BASE_URL: z.string().url().optional(),
+  HUBBLE_CLIENT_ID: z.string().trim().min(1).optional(),
+  HUBBLE_CLIENT_SECRET: z.string().trim().min(1).optional(),
+  HUBBLE_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+
+  // Delivery partners (src/modules/delivery/providers). CPSE's own riders
+  // need nothing here. 'mock' partners quote and book test couriers and are
+  // refused in production unless DELIVERY_MOCK_ALLOWED=true; 'live' needs the
+  // partner credentials below (after partner API access is granted).
+  DELIVERY_MOCK_ALLOWED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // Signs the MOCK partners' webhooks (header x-cpse-signature).
+  DELIVERY_WEBHOOK_SECRET: z.string().min(16).default('dev-only-delivery-webhook-secret'),
+  RAPIDO_MODE: z.enum(['mock', 'live']).default('mock'),
+  RAPIDO_BASE_URL: z.string().url().optional(),
+  RAPIDO_API_KEY: z.string().trim().min(1).optional(),
+  RAPIDO_WEBHOOK_SECRET: z.string().trim().min(8).optional(),
+  UBER_DIRECT_MODE: z.enum(['mock', 'live']).default('mock'),
+  UBER_DIRECT_CUSTOMER_ID: z.string().trim().min(1).optional(),
+  UBER_DIRECT_CLIENT_ID: z.string().trim().min(1).optional(),
+  UBER_DIRECT_CLIENT_SECRET: z.string().trim().min(1).optional(),
+  UBER_DIRECT_WEBHOOK_SECRET: z.string().trim().min(8).optional(),
+  DELIVERY_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+
   // Intelligence (src/modules/intelligence) is deterministic and needs no
   // provider. A vision model adds two things only: recognising a product from
   // a photo and reading an invoice photo/PDF (src/lib/ai.js). 'none' turns

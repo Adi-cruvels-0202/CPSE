@@ -367,6 +367,39 @@ export const crmApi = {
     api.post<{ balance: number; history: LedgerItem[] }>(`${store(storeId)}/customers/${customerId}/points`, body),
 };
 
+export interface CoinRedemption {
+  order: { id: string; orderNumber: string | null }; coins: number; discountPaise: number;
+  paidByPlatformPaise: number; paidByShopPaise: number; status: 'pending' | 'settled' | 'reversed'; at: string;
+}
+export interface StoreCoins {
+  participation: { acceptsCoins: boolean; merchantFundedPercent: number; programmeOn: boolean };
+  redemptions: CoinRedemption[]; total: number;
+}
+
+export interface DeliveryRider { id: string | null; name: string | null; phone: string | null; vehicleType: string | null; vehicleNumber: string | null }
+export interface StoreDelivery {
+  id: string; orderId: string; status: 'requested' | 'searching' | 'assigned' | 'picked_up' | 'in_transit' | 'delivered' | 'cancelled' | 'failed';
+  statusLabel: string; provider: string | null; providerLabel: string | null; distanceKm: number | null; failureReason: string | null; cancelReason: string | null;
+  bookingRef: string | null; pickupOtp: string | null; rider: DeliveryRider | null; providerCostPaise: number | null;
+  timeline: { status: string; label: string; source: string; note: string | null; at: string }[];
+  createdAt: string; assignedAt: string | null; pickedUpAt: string | null; deliveredAt: string | null;
+}
+
+/** CPSE delivery for one order (migration 0054): ask for a rider, see who is coming, cancel. */
+export const deliveryApi = {
+  get: (storeId: string, orderId: string) =>
+    api.get<{ delivery: StoreDelivery | null; canRequest: boolean; deliveryOn: boolean }>(`${store(storeId)}/orders/${orderId}/delivery`),
+  request: (storeId: string, orderId: string) => api.post<{ delivery: StoreDelivery }>(`${store(storeId)}/orders/${orderId}/delivery`),
+  cancel: (storeId: string, orderId: string, reason: string) =>
+    api.post<{ delivery: StoreDelivery }>(`${store(storeId)}/orders/${orderId}/delivery/cancel`, { reason }),
+};
+
+/** CPSE coins (platform rewards): whether this shop accepts them, and orders paid partly with them. */
+export const storeCoinsApi = {
+  get: (storeId: string) => api.get<StoreCoins>(`${store(storeId)}/rewards`),
+  save: (storeId: string, body: { acceptsCoins: boolean }) => api.put<StoreCoins>(`${store(storeId)}/rewards`, body),
+};
+
 export const loyaltyApi = {
   program: (storeId: string) => api.get<{ program: LoyaltyProgram | null }>(`${store(storeId)}/loyalty`),
   saveProgram: (storeId: string, body: Partial<LoyaltyProgram>) => api.put<{ program: LoyaltyProgram }>(`${store(storeId)}/loyalty`, body),

@@ -119,6 +119,22 @@ anonymous and a boolean when signed in.
 | 409 | `SLUG_TAKEN` | A store link already used by another store. `details.slug` |
 | 409 | `CATEGORY_NAME_TAKEN` | The store already has a category with that name, ignoring case. `details.name` |
 | 409 | `SKU_TAKEN` | The store already uses that SKU, ignoring case. `details.sku` when known |
+| 409 | `INSUFFICIENT_COINS` | A manual coin debit larger than the wallet's usable coins |
+| 409 | `LAST_SUPER_ADMIN` | Demoting or removing the only super admin |
+| 409 | `VOUCHERS_OFF` | Brand vouchers are switched off |
+| 409 | `VOUCHER_UNAVAILABLE` | That brand or face value is not on sale |
+| 409 | `VOUCHER_DAILY_LIMIT` | Over the vouchers-per-day limit |
+| 409 | `DELIVERY_OFF` | CPSE delivery is switched off; the shop delivers with its own staff |
+| 409 | `DELIVERY_IN_PROGRESS` | The shop tried to move a delivery order itself while a rider or partner has it |
+| 409 | `OFFER_GONE` / `OFFER_EXPIRED` | A rider answered an offer that has moved on |
+| 409 | `RIDER_BUSY` | A rider accepted while already on a delivery |
+| 403 | `NOT_A_RIDER` / `RIDER_NOT_APPROVED` | The rider app, for an account that is not (yet) an approved rider |
+| 429 | `OTP_LOCKED` | Five wrong pickup/drop codes on one delivery |
+| 503 | `DELIVERY_PROVIDER_UNAVAILABLE` | A delivery partner is not set up here |
+| 503 | `VOUCHER_PROVIDER_UNAVAILABLE` | The voucher provider is not set up (no coins are taken) |
+| 409 | `COUPON_CODE_TAKEN` | A CPSE coupon already uses that code |
+| 409 | `REFERRALS_OFF` / `REFERRAL_SELF` / `REFERRAL_TOO_LATE` / `REFERRAL_LIMIT` | A referral code that cannot be used (off; your own or same phone; after your first order; used up) |
+| 404 | `REFERRAL_CODE_INVALID` | No such referral code |
 | 409 | `PHONE_TAKEN` | That WhatsApp number is already linked to another CPSE account |
 | 413 | `PAYLOAD_TOO_LARGE` | Body over the configured cap (32kb by default) |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Unsupported charset or content encoding |
@@ -137,6 +153,15 @@ refused for a reason the customer can act on":
 | `ITEM_UNAVAILABLE` | An item sold out between the quote and the commit |
 | `VARIANT_REQUIRED` | Added a product that has several options without saying which |
 | `PAYMENT_METHOD_UNAVAILABLE` | The store does not take that payment method. `details.accepts` says what it does take |
+| `WRONG_OTP` | The pickup or drop code the rider entered is wrong |
+| `STORE_LOCATION_MISSING` | Delivery asked for a shop with no map location |
+| `INVALID_DELIVERY_SETTINGS` | Delivery settings outside their limits |
+| `INVALID_COUPON` | Coupon details that do not fit together |
+| `INVALID_VOUCHER_BRAND` | Face values for a brand that are empty, too many, or not above zero |
+| `INVALID_REWARD_SETTINGS` | Reward settings that cannot go together, e.g. a milestone count without a bonus |
+| `COINS_UNAVAILABLE` | CPSE coins cannot be used on this order (programme off, shop not taking part, paused, …); `coins.reason` in the quote says which |
+| `BELOW_MIN_REDEEM_COINS` / `ABOVE_MAX_REDEEM_COINS` | Outside the coins allowed on this order; `maxRedeemableCoins` is given |
+| `INSUFFICIENT_COINS` | More coins than the wallet holds (also when another checkout spent them first) |
 | `BAD_QUANTITY` | Marking an order line short with a quantity that is not below what was ordered |
 | `NOT_TRACKED` | A stock movement on a product whose stock is not counted (`trackInventory: false`) |
 | `BELOW_RESERVED` | A stock count lower than what open orders hold. `details.reservedQuantity` |
@@ -872,6 +897,128 @@ notice. New orders alert the owner (buttons: Accept, Reject, View) while
 template (`WHATSAPP_ORDER_TEMPLATE`), and without one the alert is recorded as
 skipped with that reason.
 
+**Roles and permissions (migration 0051).** Every admin has a role; every
+admin route checks one permission on the server (**403** otherwise). Admins
+that existed before 0051 are super admins.
+
+| Role | Permissions |
+|---|---|
+| `super_admin` | all, including `admins.manage` |
+| `operations` | `overview.view`, `stores.view`, `stores.review`, `stores.unpublish`, `accounts.view`, `support.handle`, `log.view`, `rewards.view`, `delivery.view`, `delivery.manage`, `riders.manage` |
+| `finance` | `overview.view`, `stores.view`, `accounts.view`, `log.view`, `rewards.view`, `rewards.configure`, `rewards.adjust`, `vouchers.manage`, `reconciliation.view`, `delivery.view`, `payouts.manage` |
+| `support` | `overview.view`, `stores.view`, `accounts.view`, `accounts.suspend`, `support.handle`, `log.view`, `rewards.view`, `delivery.view` |
+
+Route permissions: verification → `stores.review`; overview → `overview.view`;
+stores → `stores.view` / unpublish `stores.unpublish`; accounts →
+`accounts.view` / suspend, reinstate `accounts.suspend`; support →
+`support.handle`; log → `log.view`; rewards reads → `rewards.view`, settings
+→ `rewards.configure`, wallet adjust/suspend/reinstate → `rewards.adjust`;
+team → `admins.manage`.
+
+| | |
+|---|---|
+| `GET /admin/admins` | `admins.manage`. `{ admins: [{ id, email, fullName, role, roleLabel, permissions, since }], roles: [{ role, label, permissions }] }`. |
+| `POST /admin/admins` | `admins.manage`. `{ email, role }` — an existing customer-app account, not a shop account, not suspended, not already an admin (**409**); unknown email **404**. → **201** with the list. Logged. |
+| `PATCH /admin/admins/:adminId` | `admins.manage`. `{ role, reason }`. Not yourself (**403**); never the last super admin (**409 `LAST_SUPER_ADMIN`**). Logged with from/to. |
+| `DELETE /admin/admins/:adminId` | `admins.manage`. `{ reason }`. Same rules. Logged. |
+
+### Platform rewards — CPSE coins
+
+A platform-owned coin wallet for every customer, across every shop (migration
+0050; spec *Delivery Network & Rewards*, section 2). Separate from each shop's
+own loyalty points, which are unchanged. Phase 1 covers earning, the return
+window, expiry, refund reversals and admin tools; redeeming coins (checkout,
+Hubble vouchers) is Phase 2.
+
+**How coins move.** The ledger is append-only; balances change only through
+`post_reward_entry` under a row lock, and every entry has a unique idempotency
+key, so a replayed event never credits twice.
+- **Earn:** when an order reaches `completed`: `earnCoinsPer100` for every full
+  ₹100 of items after discounts (not delivery, not GST), if at least
+  `minOrderPaiseToEarn`, at most `maxCoinsPerOrder`, unless the shop type is in
+  `excludedShopCategories`. Plus `firstOrderBonus` on the customer's first
+  completed order anywhere, and `milestoneBonus` on their `milestoneOrders`-th.
+  Cancelled and rejected orders never earn.
+- **Pending:** with `pendingDays` > 0 earned coins wait (return window), then an
+  hourly job makes them usable.
+- **Expiry:** with `expiryDays`, a daily job expires coins oldest-first, less
+  what was already spent, expired or taken back.
+- **Reversal:** any refund on an order that earned coins takes back its share
+  (all of it for a cancellation refund), once per refund, from pending first.
+  Available may go below zero if the coins were already spent; nothing can be
+  redeemed until it is positive again.
+
+| | |
+|---|---|
+| `GET /me/rewards` | Bearer, customer. `{ wallet: { available, pending, reserved, lifetimeEarned, lifetimeRedeemed, lifetimeExpired, availableValuePaise, redemptionSuspended, redemptionSuspendedReason, expiringSoon: { coins, on } \| null }, programme: { isActive, earnCoinsPer100, coinValuePaise, firstOrderBonus, milestoneOrders, milestoneBonus, pendingDays, expiryDays, minOrderPaiseToEarn } }`. A customer with no wallet yet gets zeros. |
+| `GET /me/rewards/ledger` | Bearer, customer. Paged, newest first. `{ entries: [{ id, kind, label, coins, change, pending, availableAfter, pendingAfter, reason, order: { id, orderNumber } \| null, store: { id, name } \| null, availableAt, expiresAt, byAdmin, at }] }`. `change` is the signed effect on the usable balance. |
+| `GET /admin/rewards/settings` | Bearer, admin. `{ settings }` (the fields above plus `isActive`, `excludedShopCategories`). The programme starts **off**. |
+| `PUT /admin/rewards/settings` | Bearer, admin. Any of `{ isActive, earnCoinsPer100 (0–1000), coinValuePaise (1–100000), minOrderPaiseToEarn, maxCoinsPerOrder\|null, firstOrderBonus, milestoneOrders (2–1000)\|null, milestoneBonus, pendingDays (0–90), expiryDays (30–3650)\|null, excludedShopCategories }`. A milestone needs both parts (**422 `INVALID_REWARD_SETTINGS`**). Every change is logged with from/to values. |
+| `GET /admin/rewards/summary` | Bearer, admin. `{ summary: { isActive, coinValuePaise, issued, adjustedIn, adjustedOut, reversed, expired, redeemed, outstanding, liabilityPaise, wallets } }` — `liabilityPaise` is what outstanding coins are worth today. |
+| `GET /admin/rewards/wallets` | Bearer, admin. `?search=` name, email or phone (else most recently changed wallets). Paged. `{ wallets: [{ customer, wallet }] }`. |
+| `GET /admin/rewards/wallets/:customerId` | Bearer, admin. Paged ledger. `{ customer, wallet, entries }`. |
+| `POST /admin/rewards/wallets/:customerId/adjust` | Bearer, admin. `{ coins (±, not 0), reason (3–300), idempotencyKey? }`. Credit or debit usable coins; a debit beyond what is usable is **409 `INSUFFICIENT_COINS`**. The same `idempotencyKey` applies once. Logged (`reward_coins_credited`/`_debited`). |
+| `POST /admin/rewards/wallets/:customerId/suspend` | Bearer, admin. `{ reason }`. Stops redemption (earning carries on). Already suspended: **409**. Logged. |
+| `POST /admin/rewards/wallets/:customerId/reinstate` | Bearer, admin. `{ reason }`. Not suspended: **409**. Logged. |
+
+The customer order (`GET /orders/:id`) carries `coins: { earned, reversed, used?, usedDiscountPaise? } | null`.
+
+**Spending coins at checkout (migration 0052).** `POST /checkout/quote`,
+`POST /orders`, `POST /checkout/group/quote` and `POST /orders/group` (per
+shop) take `redeemCoins`. Every quote carries `coins: { availableCoins,
+maxRedeemableCoins, coinValuePaise, coinsUsed, discountPaise, canUse, reason }`
+(`reason`: `programme_off`, `suspended`, `shop_not_participating`,
+`shop_type_excluded`, `not_with_coupons`, `below_min_order`, `no_coins`,
+`below_min_redeem`, `unavailable`). The discount is `coins × coinValuePaise`
+on the items after any coupon and shop points, at most the tightest of: what
+the wallet holds, `maxRedeemPercent` of the items, `maxRedeemCoinsPerOrder`,
+`maxRedeemPaisePerOrder`; at least `minRedeemCoins`; only from
+`minOrderPaiseToRedeem`; with a coupon only if `coinsStackWithCoupons`.
+The coins are taken in the same transaction as the order
+(`create_order_with_coins`, `create_checkout_group_with_coins`): if another
+checkout spent them meanwhile, nothing is placed (**422 `INSUFFICIENT_COINS`**).
+A multi-shop checkout may not use more coins in total than the wallet holds.
+A cancelled or rejected order gives its coins back. Each redemption records
+who pays for the discount (`reward_funding_records`: platform / shop share).
+If the coin lookup itself fails, checkout carries on without coins.
+
+Admin settings add `redemptionEnabled` (off by default), `minRedeemCoins`,
+`maxRedeemPercent` (0–100, default 20), `maxRedeemCoinsPerOrder`,
+`maxRedeemPaisePerOrder`, `minOrderPaiseToRedeem`, `coinsStackWithCoupons`.
+
+| | |
+|---|---|
+| `GET /merchant/stores/:storeId/rewards` | Bearer, merchant. Paged. `{ participation: { acceptsCoins, merchantFundedPercent, programmeOn }, redemptions: [{ order: { id, orderNumber }, coins, discountPaise, paidByPlatformPaise, paidByShopPaise, status, at }] }`. A shop accepts coins unless it opts out; the platform pays for the discount unless a share is agreed. |
+| `PUT /merchant/stores/:storeId/rewards` | Bearer, merchant. `{ acceptsCoins }`. |
+
+The merchant order carries `coins: { used, discountPaise } | null`.
+
+**Brand vouchers bought with coins (migration 0053).** Provider: `mock`
+until Hubble partner access (`VOUCHER_PROVIDER`). The coins are taken in the
+same transaction that creates the voucher order (`create_voucher_order`);
+the provider is then asked to issue with our voucher order id as its
+reference. A definite provider failure returns the coins once
+(`fail_voucher_order`); an unknown outcome (timeout) leaves the voucher
+`issuing` with the coins held, and the `voucher-reconciliation` job (every 2
+minutes) asks the provider and issues or fails it. An order the provider
+never received is retried, and refunded only after 15 minutes. Admin
+settings add `vouchersEnabled` (off by default) and `maxVouchersPerDay`
+(1–100 or null, default 3). Coins for a voucher are `ceil(valuePaise /
+coinValuePaise)`.
+
+| | |
+|---|---|
+| `GET /vouchers` | Bearer, customer. `{ vouchersEnabled, coinValuePaise, availableCoins, redemptionSuspended, brands: [{ id, name, category, description, terms, logoUrl, options: [{ valuePaise, coins }] }] }`. Only switched-on brands; none while vouchers are off. |
+| `POST /me/vouchers` | Bearer, customer. Header `Idempotency-Key` (required). `{ brandId, valuePaise }` → **201** `{ voucher }`. A replayed key returns the same voucher and takes no more coins. Errors: **409 `VOUCHERS_OFF` / `VOUCHER_UNAVAILABLE` / `VOUCHER_DAILY_LIMIT`**, **422 `INSUFFICIENT_COINS` / `COINS_UNAVAILABLE`**, **503 `VOUCHER_PROVIDER_UNAVAILABLE`**. |
+| `GET /me/vouchers` | Bearer, customer. Paged, newest first. `{ vouchers: [{ id, brand: { id, name }, valuePaise, coins, status: issuing\|issued\|failed, code, pin, validUntil, failureReason, createdAt, issuedAt }] }`. `code`/`pin` only once issued, and only to the owner. |
+| `GET /me/vouchers/:voucherId` | Bearer, customer. `{ voucher }`; if still `issuing`, asks the provider first. Someone else's: **404**. |
+| `GET /admin/vouchers/summary` | Bearer, admin (`rewards.view`). `{ summary: { issued, issuing, failed, coinsSpent, valueIssuedPaise } }`. |
+| `GET /admin/vouchers/brands` | Bearer, admin (`rewards.view`). `{ brands: [{ id, provider, providerBrandId, name, category, description, terms, logoUrl, denominationsPaise, isActive, sortOrder }], provider }`. |
+| `POST /admin/vouchers/brands/sync` | Bearer, admin (`vouchers.manage`). Pulls the provider's catalogue: new brands arrive **off**; existing ones keep their on/off and order. `{ brands, provider, sync: { added, updated } }`. Logged. |
+| `PATCH /admin/vouchers/brands/:brandId` | Bearer, admin (`vouchers.manage`). Any of `{ isActive, sortOrder, denominationsPaise (1–20 values) }` → `{ brand }`. Logged with from/to. |
+| `GET /admin/vouchers/orders` | Bearer, admin (`rewards.view`). `?status=issuing\|issued\|failed`. Paged. `{ orders: [{ id, customer, brand, provider, valuePaise, coins, status, providerOrderRef, hasCode, failureReason, attempts, lastAttemptAt, createdAt, issuedAt, failedAt }] }` — never the code itself. |
+| `POST /admin/vouchers/orders/:voucherOrderId/check` | Bearer, admin (`vouchers.manage`). For an `issuing` voucher: asks the provider now. `{ order, outcome }`. Not issuing: **409**. Logged. |
+
 ### Platform admin portal
 
 The admin portal (`/admin`) is run by one kind of admin, who can do
@@ -887,7 +1034,7 @@ verification events.
 | | |
 |---|---|
 | `POST /admin/auth/login` | **public.** `{ email, password }` → `{ admin: { id, email, fullName }, session, roles: ["admin"] }`. Not an admin: **403**, and the session is ended. Suspended: **403 `ACCOUNT_SUSPENDED`**. |
-| `GET /admin/me` | Bearer, admin. `{ admin: { id, email, fullName } }`. |
+| `GET /admin/me` | Bearer, admin. `{ admin: { id, email, fullName, role, roleLabel, permissions[] } }`. Login answers the same `admin`. |
 | `GET /admin/overview` | Admin. `{ overview: { you: { id, email }, stores: { total, published, waitingForReview, sentBack, waitingToPublish }, accounts: { total, merchants, customers, suspended }, support: { escalated }, recentActions } }`. |
 | `GET /admin/verifications` | Admin. `?status=pending&page=&limit=` → `{ stores }`, oldest first. |
 | `GET /admin/verifications/:storeId` | Admin. `{ store: { …, publishRequestedAt }, verification }` — `publishRequestedAt` set means approving also publishes the store. |
@@ -1234,3 +1381,103 @@ These are the things a frontend can rely on without defensive code.
 5. **Public store pages need no token**, and personalise with one.
 6. **Ownership is enforced in application code**, with RLS on every table as defense in depth. The API uses the service-role key, which bypasses RLS by design.
 7. **Nothing is soft-deleted silently.** A withdrawn product is still listed with `isPurchasable: false`, and an order is cancelled rather than removed.
+
+
+### Delivery network (migration 0054)
+
+One delivery request per delivery order. Every enabled option is quoted —
+CPSE's own riders (an approved, online rider seen in the last 10 minutes
+within `searchRadiusKm` of the shop and not on a delivery) and the partners
+(Rapido, Uber Direct; `mock` until partner access) — and one is chosen by
+`selection`: `own_fleet_first` (default), `cheapest` or `fastest`. Own fleet:
+the nearest free rider gets an offer for `offerTimeoutSeconds`; a decline or
+timeout offers the next one, and after `maxOfferAttempts` the best partner is
+booked. A partner is booked with the request id as its reference, so a retry
+is the same booking; an unknown outcome stays `requested` and the
+`delivery-reconciliation` job (every 30 s) asks the partner — it is never sent
+to another partner meanwhile. Statuses: `requested`, `searching`, `assigned`,
+`picked_up`, `in_transit`, `delivered`, `cancelled`, `failed`. The delivery
+moves the order: picked up → `out_for_delivery`, delivered → `completed`
+(order history `changed_by: delivery`); while a request is open the shop
+cannot move those itself (**409 `DELIVERY_IN_PROGRESS`**). A cancelled or
+rejected order cancels its delivery (and the partner booking). The rider says
+the shop's 4-digit pickup code at pickup and the customer's drop code at the
+door; five wrong codes lock it (**429 `OTP_LOCKED`**). Distances are
+straight-line from stored coordinates. Rider pay (`riderBasePaise +
+riderPerKmPaise × km`, or `riderCancelPaise` when a delivery they accepted is
+called off) is separate from the customer's delivery fee.
+
+| | |
+|---|---|
+| `GET /merchant/stores/:storeId/orders/:orderId/delivery` | Bearer, merchant. `{ delivery \| null, canRequest, deliveryOn }`. `delivery`: `{ id, orderId, storeId, status, statusLabel, provider, providerLabel, distanceKm, failureReason, cancelReason, bookingRef, pickupOtp (until pickup), rider: { id, name, phone, vehicleType, vehicleNumber } \| null, providerCostPaise, timeline: [{ status, label, source, note, at }], createdAt, assignedAt, pickedUpAt, deliveredAt }`. |
+| `POST /merchant/stores/:storeId/orders/:orderId/delivery` | Bearer, merchant. No body. Accepted / preparing / out-for-delivery delivery orders. Idempotent: an open request is returned as it is. `{ delivery }`. Off: **409 `DELIVERY_OFF`**; no shop location: **422 `STORE_LOCATION_MISSING`**. Nothing available ends `failed` with `failureReason`; ask again later. |
+| `POST /merchant/stores/:storeId/orders/:orderId/delivery/cancel` | Bearer, merchant. `{ reason }`. Before pickup only (**409** after). A rider who had accepted is paid `riderCancelPaise`. |
+| `GET /orders/:orderId/delivery` | Bearer, customer. `{ delivery \| null }`: the shared fields plus `dropOtp` (while a rider has it) and `rider: { name (first name), phone (masked), vehicleType }`. |
+| `POST /delivery/webhooks/:provider` | Public; `rapido` or `uber_direct`. Signed by the partner (mock: `x-cpse-signature`, HMAC-SHA256 of the raw body with `DELIVERY_WEBHOOK_SECRET`). Stored once per event id (a repeat answers `{ received: true, duplicate: true }`); a bad signature is stored and refused **401**. Statuses never move backwards. |
+| `POST /rider/auth/register` | Public. `{ email, password, fullName, phone, vehicleType: bicycle\|scooter\|motorbike\|car, vehicleNumber? }` → **201** `{ rider, session, emailConfirmationRequired }`. Starts `applied`. |
+| `POST /rider/auth/login` | Public. `{ email, password }` → `{ rider, session, roles: ['rider'] }`. Not a rider (or a shop account): **403 `NOT_A_RIDER`**. |
+| `POST /rider/auth/apply` | Bearer, customer account. `{ fullName, phone, vehicleType, vehicleNumber? }` → **201** `{ rider }`. Already applied: **409**. |
+| `GET /rider/me` | Bearer, rider. `{ rider: { id, fullName, phone, vehicleType, vehicleNumber, emergencyContactName, emergencyContactPhone, zoneId, status: applied\|approved\|rejected\|suspended, statusLabel, statusReason, isOnline, lastSeenAt, documents: [{ id, type, label, uploadedAt }], missingDocuments, createdAt } }`. |
+| `PATCH /rider/me` | Bearer, rider. Any of `{ fullName, phone, vehicleType, vehicleNumber, emergencyContactName, emergencyContactPhone }`. |
+| `POST /rider/me/documents/:docType` | Bearer, rider. Multipart `file` (JPEG/PNG/WebP/PDF, ≤ 5 MB) for `id_proof`, `driving_licence`, `vehicle_rc` (not for bicycles), `photo`. Private storage; → **201** `{ rider }`. |
+| `POST /rider/availability` | Bearer, rider. `{ online, lat?, lng? }`. Going online needs approval (**403**). Send the location every few minutes while online. |
+| `GET /rider/offers` | Bearer, approved rider. `{ offers: [{ id, expiresAt, toPickupKm, tripKm, etaMinutes, payPaise, pickup: { name, phone, address, mapsUrl }, dropArea, collectCashPaise }] }`. |
+| `POST /rider/offers/:assignmentId/accept` | Bearer, approved rider. → `{ delivery }` (rider view: `pickup`, `drop: { name, phone, address, mapsUrl }`, `orderNumber`, `collectCashPaise`, `payPaise`). Moved on: **409 `OFFER_GONE` / `OFFER_EXPIRED`**; on another delivery: **409 `RIDER_BUSY`**. |
+| `POST /rider/offers/:assignmentId/reject` | Bearer, rider. → `{ declined: true }`; the next rider is offered it. |
+| `GET /rider/deliveries` | Bearer, rider. `?scope=active\|history`. Paged. `{ deliveries }` (rider view). |
+| `GET /rider/deliveries/:requestId` | Bearer, rider. Their own only. `{ delivery }`. |
+| `POST /rider/deliveries/:requestId/picked-up` | Bearer, rider. `{ otp }` (the shop's pickup code). Wrong: **422 `WRONG_OTP`**. Moves the order out for delivery. |
+| `POST /rider/deliveries/:requestId/delivered` | Bearer, rider. `{ otp }` (the customer's code). Completes the order and records the rider's pay. |
+| `POST /rider/deliveries/:requestId/cannot-deliver` | Bearer, rider. `{ reason }`. Before pickup: released to the next rider. After pickup: the delivery fails and the shop decides; the rider gets `riderCancelPaise`. |
+| `GET /rider/earnings` | Bearer, rider. Paged. `{ summary: { unpaidPaise, paidPaise, todayPaise, deliveries }, earnings: [{ id, deliveryId, kind: delivery\|cancellation, amountPaise, distanceKm, paid, at }], payouts: [{ id, amountPaise, earningsCount, reference, note, at }] }`. |
+| `GET /admin/delivery/settings` | Bearer, admin (`delivery.view`). `{ settings: { isActive, selection, offerTimeoutSeconds, maxOfferAttempts, searchRadiusKm, avgSpeedKmph, riderBasePaise, riderPerKmPaise, riderCancelPaise, updatedAt } }`. Starts **off**. |
+| `PUT /admin/delivery/settings` | Bearer, admin (`delivery.manage`). Any of those fields. Logged with from/to. |
+| `GET /admin/delivery/summary` | Bearer, admin (`delivery.view`). `{ summary: { lastSevenDays: { total, byStatus, byProvider: { [code]: { total, delivered, failed, cancelled } } }, open, riders: { applied, approved, online } } }`. |
+| `GET /admin/delivery/providers` | Bearer, admin (`delivery.view`). `{ providers: [{ code, name, isEnabled, priority, maxCostPaise, maxEtaMinutes }] }`. |
+| `PATCH /admin/delivery/providers` | Bearer, admin (`delivery.manage`). `{ code: own_fleet\|rapido\|uber_direct }` plus any of `{ isEnabled, priority, maxCostPaise, maxEtaMinutes }` → `{ provider }`. Logged. |
+| `GET /admin/delivery/zones` | Bearer, admin (`delivery.view`). `{ zones: [{ id, name, city, centreLat, centreLng, radiusKm, isActive }] }`. |
+| `POST /admin/delivery/zones` | Bearer, admin (`delivery.manage`). `{ name, city?, centreLat, centreLng, radiusKm, isActive? }` → **201** `{ zone }`. |
+| `PUT /admin/delivery/zones/:zoneId` | Bearer, admin (`delivery.manage`). Same body → `{ zone }`. |
+| `GET /admin/delivery/requests` | Bearer, admin (`delivery.view`). `?status=open\|<status>`. Paged. `{ deliveries: [{ …, storeName, orderNumber }] }` (no codes). |
+| `GET /admin/delivery/requests/:requestId` | Bearer, admin (`delivery.view`). `{ delivery, quotes: [{ provider, providerLabel, serviceable, pricePaise, etaMinutes, reason, chosen, at }], offers: [{ id, rider: { id, name }, status, distanceKm, offeredAt, respondedAt, by }] }`. |
+| `POST /admin/delivery/requests/:requestId/assign` | Bearer, admin (`delivery.manage`). `{ riderId }`: assigns an approved, free rider directly (still `requested`/`searching`). Logged. |
+| `POST /admin/delivery/requests/:requestId/cancel` | Bearer, admin (`delivery.manage`). `{ reason }`. Logged. |
+| `GET /admin/riders` | Bearer, admin (`delivery.view`). `?status=&search=` (name or phone). Paged. `{ riders: [{ …rider, onDelivery }] }`. |
+| `GET /admin/riders/:riderId` | Bearer, admin (`delivery.view`). `{ rider (with email), documents: [{ id, type, label, mimeType, uploadedAt }], earnings }`. |
+| `GET /admin/riders/:riderId/documents/:documentId/url` | Bearer, admin (`riders.manage`). `{ url, expiresInSeconds }` — a short-lived signed URL. |
+| `POST /admin/riders/:riderId/approve` | Bearer, admin (`riders.manage`). `{ reason? }`. Needs every document (**409** lists what is missing). Logged. |
+| `POST /admin/riders/:riderId/reject` | Bearer, admin (`riders.manage`). `{ reason }`. Logged. |
+| `POST /admin/riders/:riderId/suspend` | Bearer, admin (`riders.manage`). `{ reason }`. Not while on a delivery (**409**). Takes them offline. Logged. |
+| `POST /admin/riders/:riderId/reinstate` | Bearer, admin (`riders.manage`). `{ reason }`. Logged. |
+| `POST /admin/riders/:riderId/payouts` | Bearer, admin (`payouts.manage`). `{ reference, note? }`. Records a payout made outside the app (no bank details are held) covering **every** unpaid earning; the amount is computed. Nothing owed: **409**. → **201** rider detail. Logged. |
+
+
+### Platform coupons and referrals (migration 0055)
+
+**Platform coupons** (decision D2) live in the same `coupons` table with no
+store (`source: platform`) and go through the same checkout rules and the
+same row-locked re-check in `create_order`. A code is looked up as this
+shop's coupon first, then as a CPSE-wide one. They can be limited to shop
+types (`shopCategories`; else every shop; the order refuses
+`COUPON_INVALID: not_here`), to `audience` `all` / `new` / `returning` judged
+across all of CPSE, and kept apart from coins (`stackableWithCoins: false` →
+the quote's `coins.reason` is `not_with_coupons`). Quote coupons carry
+`isPlatform` and `stackableWithCoins`; the "coupons for you" list includes
+active CPSE coupons. CPSE funds them.
+
+**Referrals.** Admin settings add `referralEnabled` (off by default),
+`referrerBonus` (50), `refereeBonus` (25), `referralMinOrderPaise`,
+`maxReferralsPerCustomer` (50 or null). A new customer enters a friend's code
+before their first order (once; not their own; not the same phone). When that
+first order completes (and meets the minimum), the `reward_referral` trigger
+gives both bonus coins once, with the usual pending window.
+
+| | |
+|---|---|
+| `GET /me/referral` | Bearer, customer. `{ enabled, code, shareUrl, referrerBonus, refereeBonus, minOrderPaise, invited: [{ id, name (first name), status: pending\|rewarded\|rejected, joinedAt, rewardedAt }], referredBy: { status } \| null, canEnterCode }`. The code is made on first ask. |
+| `POST /me/referral/apply` | Bearer, customer. `{ code }` (any case) → the same shape. Errors: **409 `REFERRALS_OFF` / `REFERRAL_SELF` / `REFERRAL_TOO_LATE` / `REFERRAL_LIMIT`**, **404 `REFERRAL_CODE_INVALID`**, **409** a second code. |
+| `GET /admin/coupons` | Bearer, admin (`rewards.view`). `{ coupons: [{ id, code, title, description, discountType, percentOff, amountOffPaise, maxDiscountPaise, minOrderPaise, startsAt, endsAt, maxUses, maxUsesPerCustomer, audience, shopCategories, stackableWithCoins, isActive, uses, discountGivenPaise, createdAt }] }`. |
+| `POST /admin/coupons` | Bearer, admin (`rewards.configure`). `{ code, title, discountType: percent\|flat\|free_delivery, percentOff?, amountOffPaise?, description?, minOrderPaise?, maxDiscountPaise?, startsAt?, endsAt?, maxUses?, maxUsesPerCustomer?, audience?: all\|new\|returning, shopCategories?, stackableWithCoins?, isActive? }` → **201** `{ coupon }`. Taken code: **409 `COUPON_CODE_TAKEN`**. Logged. |
+| `PATCH /admin/coupons/:couponId` | Bearer, admin (`rewards.configure`). Any of the fields after `discountType` (not the code or type). Logged with from/to. |
+| `GET /admin/referrals` | Bearer, admin (`rewards.view`). `?status=pending\|rewarded\|rejected`. Paged. `{ referrals: [{ id, code, status, referrer, referee: { id, name, email, phone }, referrerCoins, refereeCoins, rejectedReason, createdAt, rewardedAt }] }`. |
+| `POST /admin/referrals/:referralId/reject` | Bearer, admin (`rewards.adjust`). `{ reason }`. Pending only (a rewarded one is undone with a wallet adjustment). Logged. |

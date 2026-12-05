@@ -15,6 +15,7 @@ import { RemoteImage } from '../../components/RemoteImage.jsx';
 import { ErrorState, LoadingBlock, Skeleton } from '../../components/states/States.jsx';
 import { FormError } from '../../components/FormError.jsx';
 import { OrderTimeline } from './OrderTimeline.jsx';
+import { DeliveryTracking } from './DeliveryTracking.jsx';
 import { RefundSection, SubstitutionSection, substitutionPreferenceLabel } from './OrderExtras.jsx';
 import './Orders.css';
 
@@ -215,6 +216,22 @@ export function OrderPage() {
       </section>
 
       <Fulfilment order={order} />
+
+      {order.fulfilmentMode === 'delivery' ? <DeliveryTracking orderId={order.id} onDelivered={refetch} /> : null}
+
+      {order.coins?.earned ? (
+        <p className="notice notice--success" role="status">
+          This order earned you <strong>{order.coins.earned} CPSE coins</strong>
+          {order.coins.reversed ? ` (${order.coins.reversed} taken back after a refund)` : ''}. <Link to="/coins">See your coins</Link>
+        </p>
+      ) : null}
+
+      {order.coins?.used ? (
+        <p className="muted">
+          You used {order.coins.used} CPSE coins on this order ({formatPaise(order.coins.usedDiscountPaise)} off)
+          {['cancelled', 'rejected'].includes(order.status) ? '. They are back in your wallet.' : '.'}
+        </p>
+      ) : null}
 
       {substitutionPreferenceLabel(order.substitutionPreference) ? (
         <p className="muted">If something is out of stock: {substitutionPreferenceLabel(order.substitutionPreference)}.</p>

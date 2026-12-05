@@ -1,19 +1,23 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from './router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LayoutGrid, MessageSquareWarning, ShieldCheck, Store, UserRound, History, Loader2 } from 'lucide-react';
+import { Coins, LayoutGrid, MessageSquareWarning, ShieldCheck, Store, UserRound, History, Loader2 } from 'lucide-react';
 import { useRouterState } from '@tanstack/react-router';
 import {
   adminApi, readAdminSession, writeAdminSession,
   type AdminAccount, type AdminAction, type AdminMe, type AdminStoreRow, type ReviewRow,
+  type RewardEntry, type RewardSettings, type VoucherBrand,
 } from './adminApi';
+import { DeliveryPage, RidersPage } from './AdminDelivery';
+import { PlatformCoupons, Referrals } from './AdminPromotions';
 import { ApiError, errorMessage } from '@/merchant/api/client';
 import { useToast } from '@/merchant/hooks/useToast';
 import { Logo } from '@/components/cpse/Logo';
 import { Field } from '@/components/cpse/Field';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, Modal, PageHeader, Pagination, Spinner, SubTabs, formatDateTime } from '@/merchant/components/common/ui';
-import { IconCheck, IconClipboard, IconDashboard, IconHistory, IconLogOut, IconSearch, IconStore, IconUser } from '@/merchant/components/icons/Icons';
+import { IconCheck, IconClipboard, IconDashboard, IconHistory, IconLogOut, IconSearch, IconStore, IconTag, IconUser } from '@/merchant/components/icons/Icons';
+import { formatPaise } from '@/merchant/lib/money';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 /**
@@ -27,6 +31,25 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 
 const AdminContext = createContext<AdminMe | null>(null);
 const useAdmin = () => useContext(AdminContext)!;
+/** What this admin's role allows (migration 0051). The server checks again; this only hides what would be refused. */
+const useCan = () => {
+  const admin = useAdmin();
+  return (permission: string) => !admin.permissions || admin.permissions.includes(permission);
+};
+const PAGE_PERMISSION: Record<string, string> = {
+  '/admin/overview': 'overview.view', '/admin/verifications': 'stores.review', '/admin/stores': 'stores.view', '/admin/accounts': 'accounts.view',
+  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
+};
+const allowed = (admin: AdminMe) => (item: { to: string }) => !admin.permissions || admin.permissions.includes(PAGE_PERMISSION[item.to] ?? '');
+
+/** A page this role may not open: say so, instead of a page of refused requests. */
+function Gate({ permission, children }: { permission: string; children: ReactNode }) {
+  const admin = useAdmin();
+  if (admin.permissions && !admin.permissions.includes(permission)) {
+    return <EmptyState icon={<IconUser size={32} />} title="Not part of your role" description={`Your role (${admin.roleLabel ?? admin.role}) cannot open this page. Ask a super admin if you need it.`} />;
+  }
+  return <>{children}</>;
+}
 
 const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/overview', label: 'Overview', icon: <IconDashboard size={18} /> },
@@ -34,6 +57,10 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/stores', label: 'Stores', icon: <IconStore size={18} /> },
   { to: '/admin/accounts', label: 'Accounts', icon: <IconUser size={18} /> },
   { to: '/admin/support', label: 'Escalated support', icon: <IconClipboard size={18} /> },
+  { to: '/admin/rewards', label: 'Rewards', icon: <IconTag size={18} /> },
+  { to: '/admin/delivery', label: 'Delivery', icon: <IconStore size={18} /> },
+  { to: '/admin/riders', label: 'Riders', icon: <IconUser size={18} /> },
+  { to: '/admin/admins', label: 'Admins', icon: <IconUser size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <IconHistory size={18} /> },
 ];
 
@@ -46,6 +73,10 @@ const MOBILE_NAV = [
 const MORE_NAV = [
   { to: '/admin/accounts', label: 'Accounts', icon: <UserRound size={18} /> },
   { to: '/admin/support', label: 'Escalated support', icon: <MessageSquareWarning size={18} /> },
+  { to: '/admin/rewards', label: 'Rewards', icon: <Coins size={18} /> },
+  { to: '/admin/delivery', label: 'Delivery', icon: <Store size={18} /> },
+  { to: '/admin/riders', label: 'Riders', icon: <UserRound size={18} /> },
+  { to: '/admin/admins', label: 'Admins', icon: <UserRound size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <History size={18} /> },
 ];
 
@@ -115,6 +146,9 @@ export default function AdminApp() {
   if (me.isLoading) return <AdminLoadingSkeleton fullPage />;
   if (me.error || !me.data) return <div className="admin-loading"><ErrorState error={me.error} onRetry={() => me.refetch()} /></div>;
   const admin = me.data.admin;
+  const nav = NAV.filter(allowed(admin));
+  const mobileNav = MOBILE_NAV.filter(allowed(admin));
+  const moreNav = MORE_NAV.filter(allowed(admin));
 
   return (
     <AdminContext.Provider value={admin}>
@@ -125,14 +159,14 @@ export default function AdminApp() {
             <Logo tone="ink" suffix="Admin" />
           </div>
           <nav className="admin-v2__nav" aria-label="Admin">
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <NavLink key={item.to} to={item.to} className={({ isActive }) => `admin-v2__link${isActive ? ' is-active' : ''}`}>
                 {item.icon}<span>{item.label}</span>
               </NavLink>
             ))}
           </nav>
           <div className="admin-v2__me">
-            <span className="admin-v2__email" title={admin.email}>{admin.email}</span>
+            <span className="admin-v2__email" title={admin.email}>{admin.email}{admin.roleLabel ? ` · ${admin.roleLabel}` : ''}</span>
             <button type="button" className="admin-v2__signout" onClick={signOut}><IconLogOut size={16} /> Sign out</button>
           </div>
         </aside>
@@ -144,29 +178,33 @@ export default function AdminApp() {
         <main className="admin__main" id="main">
           <div className="admin__content">
             <Routes>
-              <Route path="overview" element={<OverviewPage />} />
-              <Route path="verifications" element={<VerificationQueue />} />
-              <Route path="stores" element={<StoresPage />} />
-              <Route path="accounts" element={<AccountsPage />} />
-              <Route path="support" element={<SupportQueue />} />
-              <Route path="log" element={<LogPage />} />
-              <Route path="*" element={<Navigate to="/admin/overview" replace />} />
+              <Route path="overview" element={<Gate permission="overview.view"><OverviewPage /></Gate>} />
+              <Route path="verifications" element={<Gate permission="stores.review"><VerificationQueue /></Gate>} />
+              <Route path="stores" element={<Gate permission="stores.view"><StoresPage /></Gate>} />
+              <Route path="accounts" element={<Gate permission="accounts.view"><AccountsPage /></Gate>} />
+              <Route path="support" element={<Gate permission="support.handle"><SupportQueue /></Gate>} />
+              <Route path="rewards" element={<Gate permission="rewards.view"><RewardsPage /></Gate>} />
+              <Route path="delivery" element={<Gate permission="delivery.view"><DeliveryRoute /></Gate>} />
+              <Route path="riders" element={<Gate permission="delivery.view"><RidersRoute /></Gate>} />
+              <Route path="admins" element={<Gate permission="admins.manage"><AdminsPage /></Gate>} />
+              <Route path="log" element={<Gate permission="log.view"><LogPage /></Gate>} />
+              <Route path="*" element={<Navigate to={nav[0]?.to ?? '/admin/overview'} replace />} />
             </Routes>
           </div>
         </main>
         <nav className="admin-v2__mobile-nav" aria-label="Admin navigation">
-          {MOBILE_NAV.map((item) => (
+          {mobileNav.map((item) => (
             <NavLink key={item.to} to={item.to} className={({ isActive }) => `admin-v2__mobile-tab${isActive ? ' is-active' : ''}`}>
               <span className="admin-v2__mobile-tab-icon">{item.icon}</span><span>{item.label}</span>
             </NavLink>
           ))}
           <DropdownMenu open={moreOpen} onOpenChange={setMoreOpen}>
-            <DropdownMenuTrigger className={`admin-v2__mobile-tab${MORE_NAV.some((item) => pathname === `/v2${item.to}` || pathname.startsWith(`/v2${item.to}/`)) ? ' is-active' : ''}`} aria-label="More admin pages" aria-haspopup="menu">
+            <DropdownMenuTrigger className={`admin-v2__mobile-tab${moreNav.some((item) => pathname === `/v2${item.to}` || pathname.startsWith(`/v2${item.to}/`)) ? ' is-active' : ''}`} aria-label="More admin pages" aria-haspopup="menu">
               <span className="admin-v2__mobile-tab-icon"><LayoutGrid size={20} /></span><span>More</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" side="top" sideOffset={10} className="admin-v2__more-menu">
               <DropdownMenuLabel>More admin pages</DropdownMenuLabel>
-              {MORE_NAV.map((item) => (
+              {moreNav.map((item) => (
                 <DropdownMenuItem key={item.to} onSelect={() => { setMoreOpen(false); navigate(item.to); }}>
                   {item.icon}<span>{item.label}</span>
                 </DropdownMenuItem>
@@ -552,6 +590,7 @@ function StoresPage() {
 const MISSING_LABELS: Record<string, string> = { address: 'address', phone: 'phone', openingHours: 'opening hours', fulfilment: 'pickup or delivery', verification: 'verification' };
 
 function StoreModal({ storeId, onClose }: { storeId: string; onClose: () => void }) {
+  const can = useCan();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
   const [reviewing, setReviewing] = useState(false);
@@ -582,8 +621,8 @@ function StoreModal({ storeId, onClose }: { storeId: string; onClose: () => void
             <dt>Orders</dt><dd>{d.counts.orders} ({d.counts.ordersLast30Days} in the last 30 days)</dd>
             {!d.store.isPublished && <><dt>Before it can go live</dt><dd>{d.store.missingForPublish.length ? d.store.missingForPublish.map((m) => MISSING_LABELS[m] ?? m).join(', ') : 'Nothing — the owner can publish'}</dd></>}
           </dl>
-          <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewing(true)}>Open verification</button></div>
-          {d.store.isPublished && (
+          {can('stores.review') && <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setReviewing(true)}>Open verification</button></div>}
+          {d.store.isPublished && can('stores.unpublish') && (
             <ReasonForm id="st-down" label="Take this store off CPSE — customers stop seeing it; open orders carry on; the owner sees your reason" placeholder="e.g. Selling items that are not allowed."
               submitLabel="Take off CPSE" busy={unpublish.isPending} onSubmit={(reason) => unpublish.mutate(reason)} />
           )}
@@ -652,6 +691,7 @@ function AccountsPage() {
 }
 
 function AccountModal({ accountId, onClose }: { accountId: string; onClose: () => void }) {
+  const can = useCan();
   const me = useAdmin();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -686,7 +726,7 @@ function AccountModal({ accountId, onClose }: { accountId: string; onClose: () =
               ))}</ul>
             </section>
           )}
-          {d.account.type !== 'admin' && d.account.id !== me.id && (
+          {d.account.type !== 'admin' && d.account.id !== me.id && can('accounts.suspend') && (
             d.account.isSuspended
               ? <ReasonForm id="ac-reinstate" label="Reinstate — why is this account allowed back?" submitLabel="Reinstate account" danger={false} busy={change.isPending} onSubmit={(reason) => change.mutate({ suspend: false, reason })} />
               : <ReasonForm id="ac-suspend" label={`Suspend — the account is signed out and cannot sign in${d.account.type === 'merchant' ? '; its stores stay as they are (take them off separately if needed)' : ''}. The person sees your reason.`}
@@ -793,6 +833,618 @@ function SupportThread({ id, onClose }: { id: string; onClose: () => void }) {
           )}
         </>
       )}
+    </Modal>
+  );
+}
+
+// ── Rewards (CPSE coins) ────────────────────────────────────────────────────
+
+const SHOP_TYPE_LABELS: Record<string, string> = {
+  grocery: 'Grocery / Kirana', dairy: 'Dairy / Milk booth', fruits_vegetables: 'Fruits & Vegetables', meat_fish: 'Meat, Fish & Eggs',
+  bakery: 'Bakery & Sweets', restaurant: 'Restaurant / Café', pharmacy: 'Pharmacy / Chemist', beauty: 'Beauty & Cosmetics',
+  clothing: 'Clothing', footwear: 'Footwear', electronics: 'Electronics & Mobile', hardware: 'Hardware & Paints',
+  home_kitchen: 'Home & Kitchen', stationery: 'Stationery & Books', toys_gifts: 'Toys & Gifts', pet_supplies: 'Pet Supplies',
+  general: 'General store', other: 'Other',
+};
+
+/** Rules for earning CPSE coins, what is outstanding, and every customer's wallet. */
+function DeliveryRoute() {
+  const can = useCan();
+  return <DeliveryPage can={can} />;
+}
+
+function RidersRoute() {
+  const can = useCan();
+  return <RidersPage can={can} />;
+}
+
+function RewardsPage() {
+  const can = useCan();
+  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers' | 'coupons' | 'referrals'>('rules');
+  return (
+    <div>
+      <PageHeader title="Rewards" subtitle="CPSE coins: one wallet per customer, across every shop. Shops' own points are separate." />
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'referrals', label: 'Referrals' }]} />
+      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : <Referrals can={can} />}
+    </div>
+  );
+}
+
+const blankable = (value: string) => (value.trim() === '' ? null : Number(value));
+
+function RewardRules() {
+  const can = useCan();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ['admin-reward-settings'], queryFn: () => adminApi.rewardSettings() });
+  const summary = useQuery({ queryKey: ['admin-reward-summary'], queryFn: () => adminApi.rewardSummary() });
+  const [form, setForm] = useState<Record<string, string | boolean | string[]> | null>(null);
+
+  useEffect(() => {
+    const s = settings.data?.settings;
+    if (!s || form) return;
+    setForm({
+      isActive: s.isActive,
+      earnCoinsPer100: String(s.earnCoinsPer100),
+      // 100 coins are worth ₹X ⇔ one coin is worth X paise.
+      valuePer100: String(s.coinValuePaise),
+      minOrder: s.minOrderPaiseToEarn ? String(s.minOrderPaiseToEarn / 100) : '',
+      maxCoinsPerOrder: s.maxCoinsPerOrder == null ? '' : String(s.maxCoinsPerOrder),
+      firstOrderBonus: String(s.firstOrderBonus),
+      milestoneOrders: s.milestoneOrders == null ? '' : String(s.milestoneOrders),
+      milestoneBonus: s.milestoneOrders == null ? '' : String(s.milestoneBonus),
+      pendingDays: String(s.pendingDays),
+      expiryDays: s.expiryDays == null ? '' : String(s.expiryDays),
+      excluded: s.excludedShopCategories,
+      redemptionEnabled: s.redemptionEnabled,
+      minRedeemCoins: String(s.minRedeemCoins),
+      maxRedeemPercent: String(s.maxRedeemPercent),
+      maxRedeemCoinsPerOrder: s.maxRedeemCoinsPerOrder == null ? '' : String(s.maxRedeemCoinsPerOrder),
+      maxRedeemRupees: s.maxRedeemPaisePerOrder == null ? '' : String(s.maxRedeemPaisePerOrder / 100),
+      minOrderToRedeem: s.minOrderPaiseToRedeem ? String(s.minOrderPaiseToRedeem / 100) : '',
+      coinsStackWithCoupons: s.coinsStackWithCoupons,
+      vouchersEnabled: s.vouchersEnabled,
+      maxVouchersPerDay: s.maxVouchersPerDay == null ? '' : String(s.maxVouchersPerDay),
+      referralEnabled: s.referralEnabled,
+      referrerBonus: String(s.referrerBonus),
+      refereeBonus: String(s.refereeBonus),
+      referralMinOrder: s.referralMinOrderPaise ? String(s.referralMinOrderPaise / 100) : '',
+      maxReferralsPerCustomer: s.maxReferralsPerCustomer == null ? '' : String(s.maxReferralsPerCustomer),
+    });
+  }, [settings.data, form]);
+
+  const save = useMutation({
+    mutationFn: (body: Partial<RewardSettings>) => adminApi.saveRewardSettings(body),
+    onSuccess: ({ settings: saved }) => {
+      queryClient.setQueryData(['admin-reward-settings'], { settings: saved });
+      queryClient.invalidateQueries({ queryKey: ['admin-reward-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-log'] });
+      setForm(null);
+      showToast(saved.isActive ? 'Saved. Customers earn coins with these rules from now on.' : 'Saved. The programme is off: no new coins are given.', 'success');
+    },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+
+  if (settings.isLoading || !form) return settings.error ? <ErrorState error={settings.error} onRetry={() => settings.refetch()} /> : <Spinner large />;
+  const set = (key: string, value: string | boolean | string[]) => setForm({ ...form, [key]: value });
+  const num = (key: string) => String(form[key]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const milestoneOrders = blankable(num('milestoneOrders'));
+    save.mutate({
+      isActive: Boolean(form.isActive),
+      earnCoinsPer100: Number(num('earnCoinsPer100')),
+      coinValuePaise: Number(num('valuePer100')),
+      minOrderPaiseToEarn: Math.round(Number(num('minOrder') || '0') * 100),
+      maxCoinsPerOrder: blankable(num('maxCoinsPerOrder')),
+      firstOrderBonus: Number(num('firstOrderBonus')),
+      milestoneOrders,
+      milestoneBonus: milestoneOrders == null ? 0 : Number(num('milestoneBonus') || '0'),
+      pendingDays: Number(num('pendingDays')),
+      expiryDays: blankable(num('expiryDays')),
+      excludedShopCategories: form.excluded as string[],
+      redemptionEnabled: Boolean(form.redemptionEnabled),
+      minRedeemCoins: Number(num('minRedeemCoins') || '0'),
+      maxRedeemPercent: Number(num('maxRedeemPercent') || '0'),
+      maxRedeemCoinsPerOrder: blankable(num('maxRedeemCoinsPerOrder')),
+      maxRedeemPaisePerOrder: num('maxRedeemRupees').trim() === '' ? null : Math.round(Number(num('maxRedeemRupees')) * 100),
+      minOrderPaiseToRedeem: Math.round(Number(num('minOrderToRedeem') || '0') * 100),
+      coinsStackWithCoupons: Boolean(form.coinsStackWithCoupons),
+      vouchersEnabled: Boolean(form.vouchersEnabled),
+      maxVouchersPerDay: blankable(num('maxVouchersPerDay')),
+      referralEnabled: Boolean(form.referralEnabled),
+      referrerBonus: Number(num('referrerBonus') || '0'),
+      refereeBonus: Number(num('refereeBonus') || '0'),
+      referralMinOrderPaise: Math.round(Number(num('referralMinOrder') || '0') * 100),
+      maxReferralsPerCustomer: blankable(num('maxReferralsPerCustomer')),
+    });
+  };
+
+  const sm = summary.data?.summary;
+  const Tile = ({ label, value }: { label: string; value: string | number }) => (
+    <div className="metric-tile"><div className="metric__label">{label}</div><div className="metric__value">{value}</div></div>
+  );
+  const field = (key: string, label: string, hint?: string, extra: Record<string, string | number> = {}) => (
+    <div className="input-wrapper">
+      <label className="input-label" htmlFor={`rw-${key}`}>{label}</label>
+      <input id={`rw-${key}`} className="input-field" inputMode="numeric" value={num(key)} onChange={(e) => set(key, e.target.value)} {...extra} />
+      {hint && <p className="tiny">{hint}</p>}
+    </div>
+  );
+
+  return (
+    <div className="stack">
+      <section>
+        <h2 className="admin-section-title">Coins right now</h2>
+        {summary.isLoading ? <Spinner /> : summary.error || !sm ? <ErrorState error={summary.error} onRetry={() => summary.refetch()} /> : (
+          <div className="metric-grid">
+            <Tile label="Given (orders and bonuses)" value={sm.issued} />
+            <Tile label="Outstanding" value={sm.outstanding} />
+            <Tile label="Worth today (liability)" value={formatPaise(sm.liabilityPaise)} />
+            <Tile label="Taken back after refunds" value={sm.reversed} />
+            <Tile label="Expired" value={sm.expired} />
+            <Tile label="Used at shops" value={sm.redeemed} />
+            <Tile label="Added / removed by admins" value={`+${sm.adjustedIn} / −${sm.adjustedOut}`} />
+            <Tile label="Wallets" value={sm.wallets} />
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="admin-section-title">Earning rules</h2>
+        <form className="card rewards-form" onSubmit={submit}>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.isActive)} onChange={(e) => set('isActive', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Programme on: customers earn coins on completed orders</span>
+          </label>
+          <div className="rewards-grid">
+            {field('earnCoinsPer100', 'Coins per ₹100 spent', 'On items after discounts; not delivery or GST.')}
+            {field('valuePer100', 'Value of 100 coins (₹)', 'What coins are worth at checkout and for vouchers.')}
+            {field('minOrder', 'Minimum order to earn (₹)', 'Blank or 0 = any order.')}
+            {field('maxCoinsPerOrder', 'Most coins from one order', 'Blank = no limit.')}
+            {field('firstOrderBonus', "Bonus on a customer's first completed order")}
+            {field('milestoneOrders', 'Milestone: bonus on the Nth completed order', 'Blank = no milestone. 2 or more.')}
+            {field('milestoneBonus', 'Milestone bonus (coins)')}
+            {field('pendingDays', 'Days before earned coins can be used', 'The return window. 0 = straight away; at most 90.')}
+            {field('expiryDays', 'Coins expire after (days)', 'Blank = never. 30 to 3650.')}
+          </div>
+          <h3 className="admin-section-title">Spending coins at checkout</h3>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.redemptionEnabled)} onChange={(e) => set('redemptionEnabled', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Customers can use coins for a discount at shops that take part</span>
+          </label>
+          <div className="rewards-grid">
+            {field('maxRedeemPercent', 'Coins can pay for up to (% of the items)', 'After any coupon and shop points. 0–100.')}
+            {field('minRedeemCoins', 'Fewest coins used at a time')}
+            {field('maxRedeemCoinsPerOrder', 'Most coins on one order', 'Blank = no limit.')}
+            {field('maxRedeemRupees', 'Biggest coin discount on one order (₹)', 'Blank = no limit.')}
+            {field('minOrderToRedeem', 'Minimum order to use coins (₹)', 'Blank or 0 = any order.')}
+          </div>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.coinsStackWithCoupons)} onChange={(e) => set('coinsStackWithCoupons', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Coins can be used together with a coupon</span>
+          </label>
+          <h3 className="admin-section-title">Brand vouchers</h3>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.vouchersEnabled)} onChange={(e) => set('vouchersEnabled', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Customers can swap coins for brand gift vouchers</span>
+          </label>
+          <div className="rewards-grid">
+            {field('maxVouchersPerDay', 'Most vouchers per customer per day', 'Blank = no limit. 1–100.')}
+          </div>
+          <h3 className="admin-section-title">Referrals</h3>
+          <label className="switch rewards-switch">
+            <input type="checkbox" className="switch-input" checked={Boolean(form.referralEnabled)} onChange={(e) => set('referralEnabled', e.target.checked)} />
+            <span className="switch-slider" />
+            <span>Customers earn coins for inviting friends</span>
+          </label>
+          <div className="rewards-grid">
+            {field('referrerBonus', 'Coins for the customer who invited')}
+            {field('refereeBonus', 'Coins for the new customer')}
+            {field('referralMinOrder', "Friend's first order at least (₹)", 'Blank or 0 = any order.')}
+            {field('maxReferralsPerCustomer', 'Most friends one customer can invite', 'Blank = no limit.')}
+          </div>
+          <fieldset className="rewards-exclude">
+            <legend className="input-label">Shop types that do not earn or take coins</legend>
+            <div className="rewards-chips">
+              {Object.entries(SHOP_TYPE_LABELS).map(([value, label]) => {
+                const on = (form.excluded as string[]).includes(value);
+                return (
+                  <label key={value} className={`starter-chip${on ? ' is-on' : ''}`}>
+                    <input type="checkbox" checked={on} onChange={() => set('excluded', on ? (form.excluded as string[]).filter((v) => v !== value) : [...(form.excluded as string[]), value])} />
+                    {label}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+          {can('rewards.configure') ? (
+            <div className="rewards-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setForm(null)} disabled={save.isPending}>Undo changes</button>
+              <button type="submit" className="btn btn-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save rules'}</button>
+            </div>
+          ) : <p className="tiny">Your role can see the rules but not change them.</p>}
+          <p className="tiny">Every change is recorded in the activity log with the old and new values.</p>
+        </form>
+      </section>
+    </div>
+  );
+}
+
+function RewardWallets() {
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<string | null>(null);
+  const query = useQuery({
+    queryKey: ['admin-reward-wallets', search.trim(), page],
+    queryFn: () => adminApi.rewardWallets({ search: search.trim() || undefined, page }),
+  });
+  const rows = query.data?.data.wallets ?? [];
+  return (
+    <div>
+      <div className="filters-bar">
+        <SearchBox id="rw-search" label="Customer email, name or phone" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />
+      </div>
+      {query.isLoading ? <Spinner large /> : query.error ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : rows.length === 0 ? (
+        <EmptyState icon={<IconUser size={32} />} title={search ? 'No customers match' : 'No wallets yet'} description={search ? undefined : 'Wallets appear when a customer first earns coins.'} />
+      ) : (
+        <div className="table-container table-scroll">
+          <table className="table">
+            <thead><tr><th>Customer</th><th>Usable</th><th>Pending</th><th>Earned</th><th>Redeeming</th><th /></tr></thead>
+            <tbody>{rows.map(({ customer, wallet }) => (
+              <tr key={customer.id}>
+                <td>{customer.name ?? '—'}<div className="tiny">{customer.email}{customer.phone ? ` · ${customer.phone}` : ''}</div></td>
+                <td className="numeric">{wallet.available}</td>
+                <td className="numeric">{wallet.pending}</td>
+                <td className="numeric">{wallet.lifetimeEarned}</td>
+                <td>{wallet.redemptionSuspended ? <span className="badge badge-danger">Paused</span> : <span className="badge badge-success">Allowed</span>}</td>
+                <td><button type="button" className="btn btn-secondary btn-sm" onClick={() => setOpen(customer.id)}>Open</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      <Pagination meta={query.data?.meta} onPage={setPage} />
+      {open && <WalletModal customerId={open} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+const VOUCHER_STATUS: Record<string, { label: string; badge: string }> = {
+  issued: { label: 'Issued', badge: 'badge-success' },
+  issuing: { label: 'Issuing', badge: 'badge-warning' },
+  failed: { label: 'Failed, coins returned', badge: 'badge-danger' },
+};
+
+/**
+ * Brand vouchers bought with coins (migration 0053): which brands are on sale,
+ * and every voucher order. Admins never see a voucher code.
+ */
+function RewardVouchers() {
+  const can = useCan();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const [status, setStatus] = useState('');
+  const [page, setPage] = useState(1);
+  const summary = useQuery({ queryKey: ['admin-voucher-summary'], queryFn: () => adminApi.voucherSummary() });
+  const brands = useQuery({ queryKey: ['admin-voucher-brands'], queryFn: () => adminApi.voucherBrands() });
+  const orders = useQuery({
+    queryKey: ['admin-voucher-orders', status, page],
+    queryFn: () => adminApi.voucherOrders({ status: status || undefined, page }),
+  });
+  const refresh = () => {
+    for (const k of ['admin-voucher-summary', 'admin-voucher-brands', 'admin-voucher-orders', 'admin-log']) queryClient.invalidateQueries({ queryKey: [k] });
+  };
+  const sync = useMutation({
+    mutationFn: () => adminApi.syncVoucherBrands(),
+    onSuccess: ({ sync: s }) => { refresh(); showToast(`Catalogue synced: ${s.added} new (switched off until you turn them on), ${s.updated} updated.`, 'success'); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const toggle = useMutation({
+    mutationFn: (brand: VoucherBrand) => adminApi.updateVoucherBrand(brand.id, { isActive: !brand.isActive }),
+    onSuccess: ({ brand }) => { refresh(); showToast(brand.isActive ? `${brand.name} is on sale.` : `${brand.name} is off sale.`, 'success'); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const check = useMutation({
+    mutationFn: (id: string) => adminApi.checkVoucherOrder(id),
+    onSuccess: ({ outcome }) => {
+      refresh();
+      showToast(outcome === 'issued' ? 'The provider issued it; the customer can see the code.' : outcome === 'failed' ? 'The provider did not issue it; the coins were returned.' : 'Still no answer from the provider. The job keeps checking.', 'success');
+    },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+
+  const Tile = ({ label, value }: { label: string; value: string | number }) => (
+    <div className="metric-tile"><div className="metric__label">{label}</div><div className="metric__value">{value}</div></div>
+  );
+  const sm = summary.data?.summary;
+  const list = brands.data?.brands ?? [];
+  const rows = orders.data?.data.orders ?? [];
+  return (
+    <div className="stack">
+      <section>
+        <h2 className="admin-section-title">Vouchers so far</h2>
+        {summary.isLoading ? <Spinner /> : summary.error || !sm ? <ErrorState error={summary.error} onRetry={() => summary.refetch()} /> : (
+          <div className="metric-grid">
+            <Tile label="Issued" value={sm.issued} />
+            <Tile label="Value issued" value={formatPaise(sm.valueIssuedPaise)} />
+            <Tile label="Coins spent on vouchers" value={sm.coinsSpent} />
+            <Tile label="Waiting on the provider" value={sm.issuing} />
+            <Tile label="Failed (coins returned)" value={sm.failed} />
+          </div>
+        )}
+      </section>
+
+      <section>
+        <div className="rewards-bar">
+          <h2 className="admin-section-title">Brands{brands.data ? ` · provider: ${brands.data.provider}` : ''}</h2>
+          {can('vouchers.manage') && (
+            <button type="button" className="btn btn-secondary btn-sm" disabled={sync.isPending} onClick={() => sync.mutate()}>
+              {sync.isPending ? 'Syncing…' : 'Sync catalogue'}
+            </button>
+          )}
+        </div>
+        {brands.isLoading ? <Spinner /> : brands.error ? <ErrorState error={brands.error} onRetry={() => brands.refetch()} /> : list.length === 0 ? (
+          <EmptyState icon={<IconTag size={32} />} title="No brands yet" description={can('vouchers.manage') ? 'Sync the catalogue to load the provider’s brands. They arrive switched off.' : 'An admin who manages vouchers can load the catalogue.'} />
+        ) : (
+          <div className="table-container table-scroll">
+            <table className="table">
+              <thead><tr><th>Brand</th><th>Values</th><th>Provider</th><th>On sale</th></tr></thead>
+              <tbody>{list.map((brand) => (
+                <tr key={brand.id}>
+                  <td>{brand.name}{brand.category ? <div className="tiny">{brand.category}</div> : null}</td>
+                  <td className="numeric">{brand.denominationsPaise.map((p) => formatPaise(p)).join(', ')}</td>
+                  <td>{brand.provider}</td>
+                  <td>
+                    {can('vouchers.manage') ? (
+                      <label className="switch">
+                        <input type="checkbox" className="switch-input" aria-label={`${brand.name} on sale`} checked={brand.isActive} disabled={toggle.isPending} onChange={() => toggle.mutate(brand)} />
+                        <span className="switch-slider" />
+                      </label>
+                    ) : brand.isActive ? <span className="badge badge-success">On sale</span> : <span className="badge">Off</span>}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section>
+        <h2 className="admin-section-title">Voucher orders</h2>
+        <div className="filters-bar">
+          <div className="input-wrapper">
+            <label className="input-label" htmlFor="vo-status">Status</label>
+            <select id="vo-status" className="input-field" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+              <option value="">All</option>
+              <option value="issuing">Waiting on the provider</option>
+              <option value="issued">Issued</option>
+              <option value="failed">Failed</option>
+            </select>
+          </div>
+        </div>
+        {orders.isLoading ? <Spinner /> : orders.error ? <ErrorState error={orders.error} onRetry={() => orders.refetch()} /> : rows.length === 0 ? (
+          <EmptyState icon={<IconTag size={32} />} title="No voucher orders" description="They appear here when customers swap coins for vouchers." />
+        ) : (
+          <div className="table-container table-scroll">
+            <table className="table">
+              <thead><tr><th>When</th><th>Customer</th><th>Voucher</th><th>Coins</th><th>Status</th><th /></tr></thead>
+              <tbody>{rows.map((order) => (
+                <tr key={order.id}>
+                  <td>{formatDateTime(order.createdAt)}</td>
+                  <td>{order.customer.name ?? '—'}<div className="tiny">{order.customer.email ?? ''}</div></td>
+                  <td>{order.brand.name} · {formatPaise(order.valuePaise)}{order.providerOrderRef ? <div className="tiny">Ref {order.providerOrderRef}</div> : null}</td>
+                  <td className="numeric">{order.coins}</td>
+                  <td>
+                    <span className={`badge ${VOUCHER_STATUS[order.status]?.badge ?? ''}`}>{VOUCHER_STATUS[order.status]?.label ?? order.status}</span>
+                    {order.failureReason ? <div className="tiny">{order.failureReason}</div> : null}
+                  </td>
+                  <td>
+                    {order.status === 'issuing' && can('vouchers.manage') ? (
+                      <button type="button" className="btn btn-secondary btn-sm" disabled={check.isPending} onClick={() => check.mutate(order.id)}>Ask provider now</button>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+        <Pagination meta={orders.data?.meta} onPage={setPage} />
+      </section>
+    </div>
+  );
+}
+
+function WalletModal({ customerId, onClose }: { customerId: string; onClose: () => void }) {
+  const can = useCan();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const query = useQuery({ queryKey: ['admin-reward-wallet', customerId], queryFn: () => adminApi.rewardWallet(customerId) });
+  const [direction, setDirection] = useState<'credit' | 'debit'>('credit');
+  const [coins, setCoins] = useState('');
+  const [reason, setReason] = useState('');
+  // One key per intended adjustment: a double-click or a retry applies it once.
+  const [key, setKey] = useState(() => crypto.randomUUID());
+
+  const refresh = () => {
+    for (const k of ['admin-reward-wallet', 'admin-reward-wallets', 'admin-reward-summary', 'admin-log']) queryClient.invalidateQueries({ queryKey: [k] });
+  };
+  const adjust = useMutation({
+    mutationFn: () => adminApi.adjustCoins(customerId, { coins: (direction === 'credit' ? 1 : -1) * Number(coins), reason: reason.trim(), idempotencyKey: key }),
+    onSuccess: () => {
+      showToast(`${direction === 'credit' ? 'Added' : 'Removed'} ${coins} coins. Logged.`, 'success');
+      setCoins(''); setReason(''); setKey(crypto.randomUUID());
+      refresh();
+    },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const suspension = useMutation({
+    mutationFn: ({ suspend, why }: { suspend: boolean; why: string }) => (suspend ? adminApi.suspendRedemption(customerId, why) : adminApi.reinstateRedemption(customerId, why)),
+    onSuccess: () => { showToast('Saved. Logged.', 'success'); refresh(); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+
+  const d = query.data?.data;
+  const valid = /^[1-9][0-9]{0,6}$/.test(coins) && reason.trim().length >= 3;
+  return (
+    <Modal title={d ? d.customer.name ?? d.customer.email ?? 'Wallet' : 'Wallet'} size="lg" onClose={onClose} busy={adjust.isPending || suspension.isPending}>
+      {query.isLoading ? <Spinner /> : query.error || !d ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : (
+        <div className="stack">
+          <p className="tiny">{d.customer.email}{d.customer.phone ? ` · ${d.customer.phone}` : ''}</p>
+          {d.wallet.redemptionSuspended && <div className="alert-strip alert-strip-warning">Using coins is paused: {d.wallet.redemptionSuspendedReason}</div>}
+          <div className="metric-grid">
+            {[['Usable', d.wallet.available], ['Pending', d.wallet.pending], ['Earned', d.wallet.lifetimeEarned], ['Used', d.wallet.lifetimeRedeemed], ['Expired', d.wallet.lifetimeExpired]].map(([label, value]) => (
+              <div key={label as string} className="metric-tile"><div className="metric__label">{label}</div><div className="metric__value">{value}</div></div>
+            ))}
+          </div>
+
+          {can('rewards.adjust') && <>
+          <form className="admin-reason" onSubmit={(e) => { e.preventDefault(); if (valid) adjust.mutate(); }}>
+            <span className="input-label">Add or remove coins (usable balance)</span>
+            <div className="rewards-adjust">
+              <select aria-label="Add or remove" className="input-field" value={direction} onChange={(e) => setDirection(e.target.value as 'credit' | 'debit')}>
+                <option value="credit">Add</option>
+                <option value="debit">Remove</option>
+              </select>
+              <input aria-label="Coins" className="input-field" inputMode="numeric" placeholder="Coins" value={coins} onChange={(e) => setCoins(e.target.value.trim())} />
+            </div>
+            <label className="input-label" htmlFor="rw-reason">Reason (the customer sees it in their history)</label>
+            <textarea id="rw-reason" className="input-field" rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Goodwill for a late delivery" />
+            <div><button type="submit" className={`btn ${direction === 'credit' ? 'btn-primary' : 'btn-danger'} btn-sm`} disabled={!valid || adjust.isPending}>
+              {adjust.isPending ? 'Working…' : direction === 'credit' ? `Add ${coins || ''} coins` : `Remove ${coins || ''} coins`}
+            </button></div>
+          </form>
+
+          {d.wallet.redemptionSuspended
+            ? <ReasonForm id="rw-reinstate" label="Allow using coins again — why?" submitLabel="Allow using coins" danger={false} busy={suspension.isPending} onSubmit={(why) => suspension.mutate({ suspend: false, why })} />
+            : <ReasonForm id="rw-suspend" label="Pause using coins (they still earn). Use when fraud is suspected." submitLabel="Pause using coins" busy={suspension.isPending} onSubmit={(why) => suspension.mutate({ suspend: true, why })} />}
+          </>}
+
+          <section>
+            <h3 className="admin-section-title">History</h3>
+            {d.entries.length === 0 ? <p className="muted">No coins yet.</p> : (
+              <ul className="admin-log">
+                {d.entries.map((e: RewardEntry) => (
+                  <li key={e.id}>
+                    <div><strong>{e.change > 0 ? `+${e.change}` : e.change < 0 ? `−${Math.abs(e.change)}` : `${e.coins} pending`}</strong> · {e.reason}{e.byAdmin ? ' · by an admin' : ''}</div>
+                    <div className="tiny">{e.store?.name ? `${e.store.name} · ` : ''}{e.order?.orderNumber ? `${e.order.orderNumber} · ` : ''}{formatDateTime(e.at)} · usable after: {e.availableAfter}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ── Admins (super admins only) ──────────────────────────────────────────────
+
+function AdminsPage() {
+  const me = useAdmin();
+  const { showToast } = useToast();
+  const queryClient = useQueryClient();
+  const query = useQuery({ queryKey: ['admin-team'], queryFn: () => adminApi.team() });
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState('support');
+  const [editing, setEditing] = useState<string | null>(null);
+  const done = (message: string) => (data: Awaited<ReturnType<typeof adminApi.team>>) => {
+    queryClient.setQueryData(['admin-team'], data);
+    queryClient.invalidateQueries({ queryKey: ['admin-log'] });
+    showToast(message, 'success');
+  };
+  const add = useMutation({
+    mutationFn: () => adminApi.addAdmin(email.trim(), role),
+    onSuccess: (data) => { done(`${email.trim()} is now an admin.`)(data); setEmail(''); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const t = query.data;
+  const editingRow = t?.admins.find((a) => a.id === editing) ?? null;
+  return (
+    <div>
+      <PageHeader title="Admins" subtitle="Who can use this portal, and what each role allows. Every change is logged." />
+      {query.isLoading ? <Spinner large /> : query.error || !t ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : (
+        <div className="stack">
+          <div className="table-container table-scroll">
+            <table className="table">
+              <thead><tr><th>Admin</th><th>Role</th><th>Since</th><th /></tr></thead>
+              <tbody>{t.admins.map((a) => (
+                <tr key={a.id}>
+                  <td>{a.fullName ?? '—'}<div className="tiny">{a.email}</div></td>
+                  <td><span className="badge badge-neutral">{a.roleLabel}</span></td>
+                  <td className="tiny">{formatDateTime(a.since)}</td>
+                  <td>{a.id === me.id ? <span className="tiny">You</span> : <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditing(a.id)}>Change</button>}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+
+          <form className="card admin-reason" onSubmit={(e) => { e.preventDefault(); if (email.trim()) add.mutate(); }}>
+            <h2 className="admin-section-title">Add an admin</h2>
+            <p className="tiny">They need their own CPSE account (signed up in the customer app), not a shop account.</p>
+            <div className="rewards-adjust">
+              <div className="input-wrapper"><label className="input-label" htmlFor="tm-email">Email</label>
+                <input id="tm-email" type="email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+              <div className="input-wrapper"><label className="input-label" htmlFor="tm-role">Role</label>
+                <select id="tm-role" className="input-field" value={role} onChange={(e) => setRole(e.target.value)}>
+                  {t.roles.map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
+                </select></div>
+            </div>
+            <div><button type="submit" className="btn btn-primary btn-sm" disabled={add.isPending || !email.trim()}>{add.isPending ? 'Adding…' : 'Add admin'}</button></div>
+          </form>
+
+          <section>
+            <h2 className="admin-section-title">What each role can do</h2>
+            <dl className="kv">
+              {t.roles.map((r) => (
+                <div key={r.role} style={{ display: 'contents' }}><dt>{r.label}</dt><dd className="tiny">{r.permissions.join(', ')}</dd></div>
+              ))}
+            </dl>
+          </section>
+        </div>
+      )}
+      {editingRow && t && <TeamMemberModal member={editingRow} roles={t.roles} onClose={() => setEditing(null)} onSaved={(data, message) => { done(message)(data); setEditing(null); }} />}
+    </div>
+  );
+}
+
+function TeamMemberModal({ member, roles, onClose, onSaved }: {
+  member: { id: string; email: string; role: string; roleLabel: string };
+  roles: { role: string; label: string }[];
+  onClose: () => void;
+  onSaved: (data: Awaited<ReturnType<typeof adminApi.team>>, message: string) => void;
+}) {
+  const { showToast } = useToast();
+  const [role, setRole] = useState(member.role);
+  const change = useMutation({
+    mutationFn: (reason: string) => adminApi.changeAdminRole(member.id, role, reason),
+    onSuccess: (data) => onSaved(data, `${member.email} is now ${roles.find((r) => r.role === role)?.label ?? role}.`),
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  const remove = useMutation({
+    mutationFn: (reason: string) => adminApi.removeAdmin(member.id, reason),
+    onSuccess: (data) => onSaved(data, `${member.email} is no longer an admin.`),
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  return (
+    <Modal title={member.email} onClose={onClose} busy={change.isPending || remove.isPending}>
+      <div className="stack">
+        <div className="input-wrapper"><label className="input-label" htmlFor="tm-new-role">Role</label>
+          <select id="tm-new-role" className="input-field" value={role} onChange={(e) => setRole(e.target.value)}>
+            {roles.map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
+          </select></div>
+        {role !== member.role && (
+          <ReasonForm id="tm-change" label={`Change ${member.roleLabel} → ${roles.find((r) => r.role === role)?.label} — why?`} submitLabel="Change role" danger={false}
+            busy={change.isPending} onSubmit={(reason) => change.mutate(reason)} />
+        )}
+        <ReasonForm id="tm-remove" label="Remove as admin — they can no longer use this portal. Why?" submitLabel="Remove admin" busy={remove.isPending} onSubmit={(reason) => remove.mutate(reason)} />
+      </div>
     </Modal>
   );
 }

@@ -70,8 +70,14 @@ async function send<T>(config: AxiosRequestConfig, retried = false): Promise<{ d
 
 const get = async <T>(url: string, params?: Record<string, unknown>) => (await send<T>({ method: 'get', url, params })).data;
 const post = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'post', url, data: body })).data;
+const put = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'put', url, data: body })).data;
+const patch = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'patch', url, data: body })).data;
+const del = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: 'delete', url, data: body })).data;
 
-export interface AdminMe { id: string; email: string; fullName: string | null }
+export interface AdminMe { id: string; email: string; fullName: string | null; role?: string; roleLabel?: string; permissions?: string[] }
+export interface TeamMember { id: string; email: string; fullName: string | null; role: string; roleLabel: string; permissions: string[]; since: string }
+export interface TeamRole { role: string; label: string; permissions: string[] }
+export interface Team { admins: TeamMember[]; roles: TeamRole[] }
 
 export interface AdminAction {
   id: string; at: string; admin: { id: string | null; email: string }; action: string;
@@ -111,6 +117,86 @@ export interface ReviewView {
   published?: boolean;
 }
 
+
+// ── Platform rewards (CPSE coins) ───────────────────────────────────────────
+export interface RewardSettings {
+  isActive: boolean; earnCoinsPer100: number; coinValuePaise: number; minOrderPaiseToEarn: number; maxCoinsPerOrder: number | null;
+  firstOrderBonus: number; milestoneOrders: number | null; milestoneBonus: number; pendingDays: number; expiryDays: number | null;
+  excludedShopCategories: string[]; updatedAt: string;
+  redemptionEnabled: boolean; minRedeemCoins: number; maxRedeemPercent: number; maxRedeemCoinsPerOrder: number | null;
+  maxRedeemPaisePerOrder: number | null; minOrderPaiseToRedeem: number; coinsStackWithCoupons: boolean;
+  vouchersEnabled: boolean; maxVouchersPerDay: number | null;
+  referralEnabled: boolean; referrerBonus: number; refereeBonus: number; referralMinOrderPaise: number; maxReferralsPerCustomer: number | null;
+}
+export interface PlatformCoupon {
+  id: string; code: string; title: string; description: string | null; discountType: 'percent' | 'flat' | 'free_delivery';
+  percentOff: number | null; amountOffPaise: number | null; maxDiscountPaise: number | null; minOrderPaise: number;
+  startsAt: string; endsAt: string | null; maxUses: number | null; maxUsesPerCustomer: number; audience: 'all' | 'new' | 'returning';
+  shopCategories: string[] | null; stackableWithCoins: boolean; isActive: boolean; uses: number; discountGivenPaise: number; createdAt: string;
+}
+export interface AdminReferral {
+  id: string; code: string; status: 'pending' | 'rewarded' | 'rejected';
+  referrer: { id: string; name?: string | null; email?: string | null; phone?: string | null }; referee: { id: string; name?: string | null; email?: string | null; phone?: string | null };
+  referrerCoins: number; refereeCoins: number; rejectedReason: string | null; createdAt: string; rewardedAt: string | null;
+}
+export interface VoucherBrand {
+  id: string; provider: string; providerBrandId: string; name: string; category: string | null; description: string | null;
+  terms: string | null; logoUrl: string | null; denominationsPaise: number[]; isActive: boolean; sortOrder: number;
+}
+export interface VoucherOrder {
+  id: string; customer: { id: string; email?: string | null; name?: string | null }; brand: { id: string; name: string }; provider: string;
+  valuePaise: number; coins: number; status: 'issuing' | 'issued' | 'failed'; providerOrderRef: string | null; hasCode: boolean;
+  failureReason: string | null; attempts: number; lastAttemptAt: string | null; createdAt: string; issuedAt: string | null; failedAt: string | null;
+}
+// ── Delivery network (migration 0054) ──────────────────────────────────────
+export interface DeliverySettings {
+  isActive: boolean; selection: 'own_fleet_first' | 'cheapest' | 'fastest'; offerTimeoutSeconds: number; maxOfferAttempts: number;
+  searchRadiusKm: number; avgSpeedKmph: number; riderBasePaise: number; riderPerKmPaise: number; riderCancelPaise: number; updatedAt: string;
+}
+export interface DeliveryProvider { code: string; name: string; isEnabled: boolean; priority: number; maxCostPaise: number | null; maxEtaMinutes: number | null }
+export interface DeliveryZone { id: string; name: string; city: string | null; centreLat: number; centreLng: number; radiusKm: number; isActive: boolean }
+export interface AdminDelivery {
+  id: string; orderId: string; storeId: string; status: string; statusLabel: string; provider: string | null; providerLabel: string | null;
+  distanceKm: number | null; failureReason: string | null; cancelReason: string | null; bookingRef: string | null;
+  rider: { id: string | null; name: string | null; phone: string | null; vehicleType: string | null; vehicleNumber: string | null } | null;
+  providerCostPaise: number | null; timeline: { status: string; label: string; source: string; note: string | null; at: string }[];
+  createdAt: string; assignedAt: string | null; pickedUpAt: string | null; deliveredAt: string | null; storeName?: string | null; orderNumber?: string | null;
+}
+export interface AdminDeliveryDetail {
+  delivery: AdminDelivery;
+  quotes: { provider: string; providerLabel: string; serviceable: boolean; pricePaise: number | null; etaMinutes: number | null; reason: string | null; chosen: boolean; at: string }[];
+  offers: { id: string; rider: { id: string; name: string | null }; status: string; distanceKm: number | null; offeredAt: string; respondedAt: string | null; by: string }[];
+}
+export interface DeliverySummary {
+  lastSevenDays: { total: number; byStatus: Record<string, number>; byProvider: Record<string, { total: number; delivered: number; failed: number; cancelled: number }> };
+  open: number; riders: { applied: number; approved: number; online: number };
+}
+export interface AdminRider {
+  id: string; fullName: string; phone: string; vehicleType: string; vehicleNumber: string | null; emergencyContactName: string | null; emergencyContactPhone: string | null;
+  status: 'applied' | 'approved' | 'rejected' | 'suspended'; statusLabel: string; statusReason: string | null; isOnline: boolean; lastSeenAt: string | null;
+  missingDocuments: string[]; createdAt: string; onDelivery?: boolean; email?: string | null;
+}
+export interface AdminRiderDetail {
+  rider: AdminRider;
+  documents: { id: string; type: string; label: string; mimeType: string; uploadedAt: string }[];
+  earnings: { summary: { unpaidPaise: number; paidPaise: number; todayPaise: number; deliveries: number }; payouts: { id: string; amountPaise: number; earningsCount: number; reference: string; note: string | null; at: string }[] };
+}
+export interface VoucherSummary { issued: number; issuing: number; failed: number; coinsSpent: number; valueIssuedPaise: number }
+export interface RewardWallet {
+  available: number; pending: number; reserved: number; lifetimeEarned: number; lifetimeRedeemed: number; lifetimeExpired: number;
+  availableValuePaise: number; redemptionSuspended: boolean; redemptionSuspendedReason: string | null;
+}
+export interface RewardEntry {
+  id: string; kind: string; label: string; coins: number; change: number; pending: boolean; availableAfter: number; pendingAfter: number;
+  reason: string; order: { id: string; orderNumber: string | null } | null; store: { id: string; name: string | null } | null;
+  availableAt: string | null; expiresAt: string | null; byAdmin: boolean; at: string;
+}
+export interface RewardPerson { id: string; email: string | null; name: string | null; phone: string | null }
+export interface RewardSummary {
+  isActive: boolean; coinValuePaise: number; issued: number; adjustedIn: number; adjustedOut: number; reversed: number; expired: number;
+  redeemed: number; outstanding: number; liabilityPaise: number; wallets: number;
+}
+
 export const adminApi = {
   login: (email: string, password: string) =>
     post<{ admin: AdminMe; session: AdminSession }>('/admin/auth/login', { email, password }),
@@ -133,4 +219,47 @@ export const adminApi = {
   escalated: () => get<{ conversations: (Conversation & { store?: { id: string; name: string } })[] }>('/admin/support'),
   conversation: (id: string) => get<{ conversation: Conversation & { store?: { id: string; name: string } } }>(`/admin/support/${id}`),
   reply: (id: string, body: string, resolve = false) => post<{ conversation: Conversation }>(`/admin/support/${id}/messages`, { body, resolve }),
+  rewardSettings: () => get<{ settings: RewardSettings }>('/admin/rewards/settings'),
+  saveRewardSettings: (body: Partial<Omit<RewardSettings, 'updatedAt'>>) => put<{ settings: RewardSettings }>('/admin/rewards/settings', body),
+  rewardSummary: () => get<{ summary: RewardSummary }>('/admin/rewards/summary'),
+  rewardWallets: (params: { search?: string; page?: number }) => send<{ wallets: { customer: RewardPerson; wallet: RewardWallet }[] }>({ method: 'get', url: '/admin/rewards/wallets', params }),
+  rewardWallet: (customerId: string, page = 1) => send<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>({ method: 'get', url: `/admin/rewards/wallets/${customerId}`, params: { page } }),
+  adjustCoins: (customerId: string, body: { coins: number; reason: string; idempotencyKey: string }) =>
+    post<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>(`/admin/rewards/wallets/${customerId}/adjust`, body),
+  suspendRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/suspend`, { reason }),
+  reinstateRedemption: (customerId: string, reason: string) => post(`/admin/rewards/wallets/${customerId}/reinstate`, { reason }),
+  voucherSummary: () => get<{ summary: VoucherSummary }>('/admin/vouchers/summary'),
+  voucherBrands: () => get<{ brands: VoucherBrand[]; provider: string }>('/admin/vouchers/brands'),
+  syncVoucherBrands: () => post<{ brands: VoucherBrand[]; provider: string; sync: { added: number; updated: number } }>('/admin/vouchers/brands/sync', {}),
+  updateVoucherBrand: (brandId: string, body: { isActive?: boolean; sortOrder?: number; denominationsPaise?: number[] }) =>
+    patch<{ brand: VoucherBrand }>(`/admin/vouchers/brands/${brandId}`, body),
+  voucherOrders: (params: { status?: string; page?: number }) => send<{ orders: VoucherOrder[] }>({ method: 'get', url: '/admin/vouchers/orders', params }),
+  checkVoucherOrder: (orderId: string) => post<{ order: VoucherOrder; outcome: string }>(`/admin/vouchers/orders/${orderId}/check`, {}),
+  platformCoupons: () => get<{ coupons: PlatformCoupon[] }>('/admin/coupons'),
+  createPlatformCoupon: (body: Record<string, unknown>) => post<{ coupon: PlatformCoupon }>('/admin/coupons', body),
+  updatePlatformCoupon: (couponId: string, body: Record<string, unknown>) => patch<{ coupon: PlatformCoupon }>(`/admin/coupons/${couponId}`, body),
+  referrals: (params: { status?: string; page?: number }) => send<{ referrals: AdminReferral[] }>({ method: 'get', url: '/admin/referrals', params }),
+  rejectReferral: (referralId: string, reason: string) => post<{ rejected: boolean }>(`/admin/referrals/${referralId}/reject`, { reason }),
+  deliverySettings: () => get<{ settings: DeliverySettings }>('/admin/delivery/settings'),
+  saveDeliverySettings: (body: Partial<Omit<DeliverySettings, 'updatedAt'>>) => put<{ settings: DeliverySettings }>('/admin/delivery/settings', body),
+  deliverySummary: () => get<{ summary: DeliverySummary }>('/admin/delivery/summary'),
+  deliveryProviders: () => get<{ providers: DeliveryProvider[] }>('/admin/delivery/providers'),
+  updateDeliveryProvider: (code: string, body: Partial<Omit<DeliveryProvider, 'code' | 'name'>>) => patch<{ provider: DeliveryProvider }>('/admin/delivery/providers', { code, ...body }),
+  deliveryZones: () => get<{ zones: DeliveryZone[] }>('/admin/delivery/zones'),
+  createDeliveryZone: (body: Omit<DeliveryZone, 'id'>) => post<{ zone: DeliveryZone }>('/admin/delivery/zones', body),
+  updateDeliveryZone: (zoneId: string, body: Omit<DeliveryZone, 'id'>) => put<{ zone: DeliveryZone }>(`/admin/delivery/zones/${zoneId}`, body),
+  deliveries: (params: { status?: string; page?: number }) => send<{ deliveries: AdminDelivery[] }>({ method: 'get', url: '/admin/delivery/requests', params }),
+  delivery: (requestId: string) => get<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}`),
+  assignDelivery: (requestId: string, riderId: string) => post<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}/assign`, { riderId }),
+  cancelDelivery: (requestId: string, reason: string) => post<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}/cancel`, { reason }),
+  riders: (params: { status?: string; search?: string; page?: number }) => send<{ riders: AdminRider[] }>({ method: 'get', url: '/admin/riders', params }),
+  rider: (riderId: string) => get<AdminRiderDetail>(`/admin/riders/${riderId}`),
+  riderDocumentUrl: (riderId: string, documentId: string) => get<{ url: string; expiresInSeconds: number }>(`/admin/riders/${riderId}/documents/${documentId}/url`),
+  decideRider: (riderId: string, decision: 'approve' | 'reject' | 'suspend' | 'reinstate', reason?: string) =>
+    post<AdminRiderDetail>(`/admin/riders/${riderId}/${decision}`, reason ? { reason } : {}),
+  recordRiderPayout: (riderId: string, body: { reference: string; note?: string }) => post<AdminRiderDetail>(`/admin/riders/${riderId}/payouts`, body),
+  team: () => get<Team>('/admin/admins'),
+  addAdmin: (email: string, role: string) => post<Team>('/admin/admins', { email, role }),
+  changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),
+  removeAdmin: (adminId: string, reason: string) => del<Team>(`/admin/admins/${adminId}`, { reason }),
 };

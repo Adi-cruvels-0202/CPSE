@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { orderApi } from '../../api/endpoints';
 import type { OrderDetail } from '../../api/ops';
 import { RefundPanel, SubstitutionsPanel, ProposeSubstitutionModal } from './OrderExtras';
+import { DeliveryPanel, useOrderDelivery, DELIVERY_OPEN } from './DeliveryPanel';
 import { errorMessage } from '../../api/client';
 import type { Order } from '../../api/types';
 import { useToast } from '../../hooks/useToast';
@@ -28,7 +29,7 @@ const ACTIONS: Record<string, { label: string; style: string; icon?: ReactNode; 
   cancel: { label: 'Cancel order', style: 'btn-danger', icon: <IconX size={16} />, reason: 'required' },
 };
 
-const WHO: Record<string, string> = { customer: 'Customer', store: 'You', system: 'Automatic', payment_webhook: 'Payment' };
+const WHO: Record<string, string> = { customer: 'Customer', store: 'You', system: 'Automatic', payment_webhook: 'Payment', delivery: 'Delivery rider' };
 
 export default function OrderDetailModal({ storeId, orderId, onClose }: { storeId: string; orderId: string; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -45,6 +46,10 @@ export default function OrderDetailModal({ storeId, orderId, onClose }: { storeI
   const canChangeItems = !!order?.canChangeItems;
   const canSubstitute = !!order && ['placed', 'accepted', 'preparing'].includes(order.status) && order.substitutionPreference !== 'no_substitutions';
   const reload = () => queryClient.invalidateQueries({ queryKey: ['order', storeId, orderId] });
+  // While a CPSE rider or partner has a delivery order, the delivery moves it.
+  const deliveryQuery = useOrderDelivery(storeId, orderId, order?.fulfilmentMode === 'delivery');
+  const deliveryOpen = DELIVERY_OPEN.includes(deliveryQuery.data?.delivery?.status ?? '');
+  const actions = (order?.allowedActions ?? []).filter((a) => !(deliveryOpen && (a === 'status:out_for_delivery' || a === 'complete')));
 
   const act = useMutation({
     mutationFn: ({ action, reason }: { action: string; reason?: string }) => orderApi.act(storeId, orderId, action, reason),
@@ -192,6 +197,7 @@ export default function OrderDetailModal({ storeId, orderId, onClose }: { storeI
               <div className="cart-summary" style={{ marginTop: 'var(--space-4)' }}>
                 <div className="cart-summary-row"><span>Subtotal</span><span>{formatPaise(order.totals.subtotalPaise)}</span></div>
                 {order.totals.discountPaise > 0 && <div className="cart-summary-row"><span>Discount</span><span>−{formatPaise(order.totals.discountPaise)}</span></div>}
+                {order.coins && order.coins.used > 0 && <div className="cart-summary-row tiny"><span>incl. {order.coins.used} CPSE coins</span><span>{formatPaise(order.coins.discountPaise)}</span></div>}
                 {order.totals.taxPaise > 0 && <div className="cart-summary-row"><span>GST</span><span>{formatPaise(order.totals.taxPaise)}</span></div>}
                 {(order.totals.deliveryFeePaise ?? 0) > 0 && <div className="cart-summary-row"><span>Delivery</span><span>{formatPaise(order.totals.deliveryFeePaise)}</span></div>}
                 <div className="cart-summary-row cart-total"><span>Total</span><span>{formatPaise(order.totals.totalPaise)}</span></div>
@@ -215,15 +221,17 @@ export default function OrderDetailModal({ storeId, orderId, onClose }: { storeI
               <SubstitutionsPanel storeId={storeId} substitutions={order.substitutions ?? []} onChanged={reload} />
               <RefundPanel storeId={storeId} refund={order.refund ?? null} adjustments={order.refundAdjustments ?? []} onChanged={reload} />
 
+              {order.fulfilmentMode === 'delivery' && <DeliveryPanel storeId={storeId} orderId={orderId} onChanged={reload} />}
+
               <div style={{ marginTop: 'var(--space-6)', padding: 'var(--space-4)', backgroundColor: 'var(--color-bg-alt)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }}>
                 <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-semibold)', marginBottom: 'var(--space-3)' }}>Next step</h3>
-                {order.allowedActions.length === 0 ? (
+                {actions.length === 0 ? (
                   <span style={{ color: 'var(--color-text-secondary)', fontSize: 'var(--text-sm)' }}>
-                    {order.status === 'pending_payment' ? 'Waiting for the customer to finish paying online.' : 'Nothing left to do on this order.'}
+                    {order.status === 'pending_payment' ? 'Waiting for the customer to finish paying online.' : deliveryOpen ? 'The delivery rider moves this order on: picked up, then delivered.' : 'Nothing left to do on this order.'}
                   </span>
                 ) : (
                   <div style={{ display: 'flex', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                    {order.allowedActions.map((action) => {
+                    {actions.map((action) => {
                       const spec = ACTIONS[action] ?? { label: action, style: 'btn-secondary' };
                       return (
                         <button key={action} className={`btn ${spec.style}`} onClick={() => run(action)} disabled={act.isPending}>

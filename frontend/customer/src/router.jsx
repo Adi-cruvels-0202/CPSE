@@ -27,6 +27,9 @@ import { MyShoppingPage } from './routes/engage/MyShoppingPage.jsx';
 import { ListPage, ListsPage } from './routes/engage/ListsPage.jsx';
 import { PreferencesPage } from './routes/engage/PreferencesPage.jsx';
 import { PointsPage, StorePointsPage } from './routes/engage/PointsPage.jsx';
+import { CoinsPage } from './routes/engage/CoinsPage.jsx';
+import { VouchersPage } from './routes/engage/VouchersPage.jsx';
+import { ReferPage } from './routes/engage/ReferPage.jsx';
 import { ConversationPage, MessagesPage, NewMessagePage } from './routes/engage/MessagesPage.jsx';
 import { NotFound } from './routes/NotFound.jsx';
 
@@ -193,6 +196,30 @@ export function AppRoutes() {
           element={
             <RequireAuth>
               <PreferencesPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="coins"
+          element={
+            <RequireAuth>
+              <CoinsPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="refer"
+          element={
+            <RequireAuth>
+              <ReferPage />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="vouchers"
+          element={
+            <RequireAuth>
+              <VouchersPage />
             </RequireAuth>
           }
         />

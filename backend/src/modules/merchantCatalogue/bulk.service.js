@@ -97,6 +97,10 @@ const flag = (field) =>
     return null;
   });
 
+// A missing column is parsed as an empty cell. `.prefault('')` (not `.default`)
+// so the empty string still goes through the transform and becomes null: with
+// Zod 4, `.default('')` would hand back '' untouched, and '' read as "stock
+// tracking off" refused every opening quantity.
 const rowSchema = z
   .object({
     product_name: z.string().min(1, 'product_name is required.').max(200),
@@ -110,18 +114,18 @@ const rowSchema = z
       .string()
       .default('')
       .refine((text) => text === '' || (/^\d{1,3}(\.\d{1,2})?$/.test(text) && Number(text) <= 100), 'tax_percent must be 0–100.'),
-    track_inventory: flag('track_inventory').default(''),
-    low_stock_threshold: optionalInt('low_stock_threshold', 100_000).default(''),
-    product_active: flag('product_active').default(''),
+    track_inventory: flag('track_inventory').prefault(''),
+    low_stock_threshold: optionalInt('low_stock_threshold', 100_000).prefault(''),
+    product_active: flag('product_active').prefault(''),
     variant_name: z.string().max(120).default(''),
     sku: z.string().max(50).default(''),
     barcode: z.string().max(100).default(''),
-    weight_grams: optionalInt('weight_grams', 1_000_000).default(''),
+    weight_grams: optionalInt('weight_grams', 1_000_000).prefault(''),
     price: money('price', { required: true }),
-    mrp: money('mrp').default(''),
-    cost: money('cost').default(''),
-    quantity_on_hand: optionalInt('quantity_on_hand', 100_000).default(''),
-    variant_active: flag('variant_active').default(''),
+    mrp: money('mrp').prefault(''),
+    cost: money('cost').prefault(''),
+    quantity_on_hand: optionalInt('quantity_on_hand', 100_000).prefault(''),
+    variant_active: flag('variant_active').prefault(''),
   })
   .passthrough()
   .superRefine((row, ctx) => {

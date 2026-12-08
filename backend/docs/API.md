@@ -256,6 +256,7 @@ The cart is **store-scoped** — one active cart per customer per store — so
 | | |
 |---|---|
 | `GET /cart?storeId=` | `{ cart }`: `lines`, `totals`, per-line `issues`, `isCheckoutReady`. |
+| `GET /cart/all` | Every non-empty cart the customer has open, one per shop, for the multi-shop cart: `{ carts: [{ cart, store: { id, slug, name, location: { city }, fulfilment, payment: { online, cash, khata } }], itemCount, totalPaise }`, sorted by shop name. No carts → `{ carts: [], itemCount: 0, totalPaise: 0 }`. |
 | `POST /cart/items` | `{ storeId, productId, variantId?, quantity? }` → **201** with the updated cart. `variantId` may be left out when the product has only one variant; with several it is **422 `VARIANT_REQUIRED`**. Same product with a different variant is a separate line; the same line again bumps the quantity. |
 | `PATCH /cart/items/:itemId` | `{ quantity }`. Capped by stock and by 999. `quantity: 0` is a **422** — use DELETE. |
 | `DELETE /cart/items/:itemId` | Removes one line. |
@@ -1341,6 +1342,7 @@ Customer:
 | | |
 |---|---|
 | `GET /stores/:slug/smart-search` | Public. `?q=` in plain words ("2 kg basmati under 300", "cheapest atta", "milk on offer") → `{ search: { interpretation, parsed, results: [{ product, suggestion: { variantId, variantName, quantity, unitPricePaise, pricePerKgPaise }, totalPaise, reason, add }] } }`. |
+| `POST /stores/assistant` | Public; the home assistant across shops. `{ message, city?, compareList? }` → `{ reply: { kind: shops\|empty\|list_comparison, answer, … } }` — recommends shops for a product or category; a list of items (or `compareList: true`) compares shops by matched/missing items and estimated total. Estimates only: checkout re-prices. It never adds to the cart. |
 | `POST /stores/:slug/assistant` | Public; personal when signed in. `{ message }` → `{ reply: { kind: answer\|results\|proposal\|sign_in, intent, answer, … } }` — hours, delivery and minimum, offers, "my usual", a whole list (→ basket proposal), comparisons, search. It never adds to the cart. |
 | `GET /stores/:slug/products/:productId/recommendations` | Public. `{ recommendations: { items: [{ product, reason }], rule } }` — bought together in at least two completed orders here (180 days), then popular in the same category. |
 | `GET /stores/:slug/products/:productId/alternatives` | Public. `{ alternatives: { items: [{ product, reason, score }] } }` — similar name or category, buyable, within half to one-and-a-half times the price. |

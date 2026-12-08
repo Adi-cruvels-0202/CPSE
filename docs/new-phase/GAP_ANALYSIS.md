@@ -20,7 +20,7 @@ The remaining work splits into three groups:
 2. **Items from the earlier plan that are still open:** campaigns with budgets, proof-of-delivery photos, rider incentives, reports, reconciliation and analytics. See §4.
 3. **Go-live dependencies:** a real payment gateway, partner access, and migrating the live database. See §5.
 
-The branch's tests show **6 failures that are already on `main`** (§6). They should be fixed before more is built on top.
+Backend tests on `main` had **6 failures**, including one real CSV import bug; they are fixed on `fix/backend-test-failures` (§6).
 
 ---
 
@@ -200,28 +200,23 @@ Estimates assume one developer who knows the codebase, including tests and V2 sc
 
 ---
 
-## 6. Problems already on `main`
+## 6. Test failures found on `main` (fixed)
 
-Backend tests on this branch, whose code is identical to `main` (`npx vitest run --no-file-parallelism`): **2808 passed, 6 failed** (68 files).
+Backend tests on `main` at `3aa6dfd` had **6 failures** (2808 passed). All are fixed on branch `fix/backend-test-failures`; the full suite now passes (2812 tests, 68 files).
 
-| Failing test | Cause |
-|---|---|
-| `tests/schema.test.js`: migrations numbered uniquely | Two migrations are numbered `0048` (`0048_multi_store_checkout.sql`, `0048_whatsapp_store_manager.sql`) |
-| `tests/apiDocs.test.js`: documents every mounted route | `POST /stores/assistant` and `GET /cart/all` are missing from `backend/docs/API.md` |
-| `tests/routeAudit.test.js` (3 tests): `POST /stores/assistant` auth | Returns 422 (validation) before the 401/403 auth check; either the route runs validation before auth or the audit needs a valid body |
-| `tests/integration/merchantOperations.test.js`: CSV import preview | Expected 1 created product, got 0 |
+| Failing test | Cause | Fix |
+|---|---|---|
+| `tests/schema.test.js`: migrations numbered uniquely | Two migrations are numbered `0048` | The test allows exactly this known pair (decision D8) and still fails on any other duplicate. Files are not renamed, since a live database may already have them. |
+| `tests/apiDocs.test.js`: documents every mounted route | `POST /stores/assistant` and `GET /cart/all` were missing from `backend/docs/API.md` | Documented |
+| `tests/routeAudit.test.js` (3 tests) | `POST /stores/assistant` (home assistant) is public by design but was missing from the audit's public route list, so the audit expected 401/403 | Added to `PUBLIC_ROUTES` with its reason |
+| `tests/integration/merchantOperations.test.js`: CSV import | **Real bug:** with Zod 4, `.default('')` skips the transform after it, so a CSV *without* a `track_inventory` column gave `''` instead of `null`. The import read that as "stock tracking off" and refused the product's opening stock. Missing `mrp`, `cost`, `weight_grams`, `quantity_on_hand` and active columns were also passed through as `''`. | `.prefault('')` in `merchantCatalogue/bulk.service.js`, so empty cells still become `null` |
 
-The duplicate `0048` also matters for the live database. Confirm which `0048` was applied first, and decide whether the test should allow this one known duplicate or one file should be renumbered. Renumbering is only safe if the live database hasn't recorded the migration by its file name.
-
-The full `vitest run` with default parallelism was killed by the OS (exit 137, out of memory) on a 16 GB machine; `--no-file-parallelism` completes in about 5½ minutes.
-
----
+The full `vitest run` with default parallelism is killed by the OS (exit 137, out of memory) on a 16 GB machine; `--no-file-parallelism` completes in about 5½ minutes.
 
 ## 7. Decisions needed
 
 1. **Google Phase 1 now?** It needs no Google approval and fixes the slug problem. Recommended.
 2. **Slug changes:** keep a redirect history (recommended), or lock the slug once a Google listing is linked?
-3. **Fix the 6 failing tests first?** Recommended before new feature work.
-4. **Campaigns:** who can fund them (platform only, or merchants too) and the budget units (coins, rupees or both)?
-5. **Vouchers with cash:** keep vouchers coins-only until a real gateway exists?
-6. **Next priority among the remaining items in §4.**
+3. **Campaigns:** who can fund them (platform only, or merchants too) and the budget units (coins, rupees or both)?
+4. **Vouchers with cash:** keep vouchers coins-only until a real gateway exists?
+5. **Next priority among the remaining items in §4.**

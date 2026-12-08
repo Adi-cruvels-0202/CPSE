@@ -1,0 +1,227 @@
+# New Commerce Phase — Gap Analysis Against `main`
+
+> Source spec: *"new dev phase commerce.pdf"*: Delivery Network, **Google Maps Merchant Integration** and Rewards Ecosystem.
+> Compared with `main` at `4398842` (PR #45 merged, migrations through `0055`) on 9 December 2026.
+> Companion to [`docs/implementation/DELIVERY_AND_REWARDS_PLAN.md`](../implementation/DELIVERY_AND_REWARDS_PLAN.md), the approved Phase 0 plan for the earlier version of this spec. Its §13 records what was built.
+
+## 1. Summary
+
+The new PDF is the earlier *Delivery Network & Rewards* spec with **one new section, Google Business Profile / Google Maps (§2)**. Because of that section, the sections are renumbered: rewards moves from §2 to §3 and shared requirements from §3 to §4.
+
+Most of the delivery and rewards work is already on `main`:
+
+- **Delivery:** orchestrator, CPSE riders, the `/rider` app, offers and reassignment, OTPs, tracking, partner webhooks, reconciliation, and admin screens for delivery and riders. Rapido and Uber Direct run on mock partners for now.
+- **Rewards:** coin wallet and ledger, earning, return window, expiry, refund reversal, coins at single-shop and multi-shop checkout, funding records, brand vouchers (on a mock Hubble), platform coupons and referrals.
+- **Admin roles and permissions:** super admin, operations, finance and support.
+
+The remaining work splits into three groups:
+
+1. **Google Maps merchant integration (§2): not started.** This is the main new build. See §3 below.
+2. **Items from the earlier plan that are still open:** campaigns with budgets, proof-of-delivery photos, rider incentives, reports, reconciliation and analytics. See §4.
+3. **Go-live dependencies:** a real payment gateway, partner access, and migrating the live database. See §5.
+
+The branch's tests show **6 failures that are already on `main`** (§6). They should be fixed before more is built on top.
+
+---
+
+## 2. Spec coverage by section
+
+✅ built · ⚠️ partly built · ❌ not built · ⏳ waiting on a partner
+
+### §1 Delivery network & fulfilment
+
+| Spec item | Status | Evidence / gap |
+|---|---|---|
+| Own fleet as first-class provider; provider-independent orchestrator | ✅ | `backend/src/modules/delivery/`, migration `0054_delivery_network.sql` |
+| Merchant requests delivery; no duplicate bookings | ✅ | "Request CPSE delivery"; one open request per order (partial unique index) |
+| Auto-assign, timed offers, reassignment, manual assign by admin | ✅ | `delivery_assignments`, `accept_delivery_offer`, `delivery-reconciliation` job |
+| Quote and choose by rule (own fleet first / cheapest / fastest) | ✅ | `delivery_settings.selection`, `delivery_quotes` |
+| Common status model; delivery moves the order via `transitionOrder` | ✅ | picked up → `out_for_delivery`, delivered → `completed` |
+| Pickup and drop OTPs | ✅ | Locks after 5 wrong attempts |
+| Proof of delivery (photo) | ❌ | Drop OTP is the only proof today |
+| Rider registration, KYC, approval, rider app | ✅ | `/rider` and `/v2/rider`; Admin → Riders |
+| Max active deliveries per rider, configurable | ⚠️ | Riders are limited to **one** active delivery (`RIDER_BUSY`); the limit can't be configured |
+| Rider earnings: base, distance, cancellation | ✅ | `delivery_settings.rider_*_paise`, `rider_earnings` |
+| Rider earnings: extra incentives, peak-hour incentives | ❌ | No incentive or peak rules |
+| Payout cycle | ⚠️ | Payouts are recorded manually against unpaid earnings; there's no cycle or payout provider |
+| Delivery zones, providers, priorities, pricing | ✅ | Admin → Delivery (rules, partners, zones) |
+| Reports: cancellations and failures; performance by provider **and region** | ⚠️ | Admin summary covers the last 7 days by status and provider; nothing by region or zone, and no date range |
+| Rapido adapter | ⏳ | `providers/rapido.provider.js` uses placeholder paths; `RAPIDO_MODE=live` after API access |
+| Uber Direct adapter | ⏳ | `providers/uber.provider.js` is built from Uber's public docs; to confirm with sandbox access |
+| Uber onboarding questions (spec §1.6) | ⏳ | Business task |
+
+### §2 Google Business Profile / Google Maps: **new in this spec**
+
+| Spec item | Status | Gap |
+|---|---|---|
+| Permanent storefront URL `/store/<slug>` | ⚠️ | Page exists in V1 and V2, but **merchants can change the slug** (`merchantStore.schemas.js:87`), which breaks old links, including any saved on Google |
+| Storefront content (name, logo, address, hours, catalogue, availability, prices, delivery/pickup, ordering) | ✅ | Existing shop page |
+| Storefront: payment options and support details | ⚠️ | Check that both are visible on the shop page |
+| "Connect your shop to Google Maps" onboarding step | ❌ | |
+| Option A (not listed) and Option B (already listed) flows | ❌ | |
+| Merchant dashboard Google section | ❌ | |
+| OAuth, encrypted token storage, refresh, disconnect/revoke | ❌ | No OAuth code or encryption helper exists |
+| Verification and sync tracking, sync jobs, errors | ❌ | |
+| Reviews, replies, photos, posts, performance | ❌ | Phase 3, and only if Google grants access |
+| Admin: connected, waiting, unverified, sync failures, quota, kill switch | ❌ | |
+
+### §3 Rewards, coins and Hubble
+
+| Spec item | Status | Evidence / gap |
+|---|---|---|
+| Coin wallet (available / pending / reserved / expired / totals) and history | ✅ | `0050_platform_rewards.sql`, `/coins` |
+| Earning rules, return window, expiry, no coins for cancelled orders, refund reversal, no duplicates | ✅ | `reward_settings`, ledger triggers, jobs |
+| Coin redemption at checkout (single and multi-shop), limits, merchant opt-out, funding split | ✅ | `0052_coin_redemption.sql` |
+| Product/category exclusions for redemption | ⚠️ | Shop-type exclusions exist; product and category exclusions not found |
+| Hubble catalogue, issuance, reconciliation, voucher wallet | ⏳ | Works on the mock provider (`0053_vouchers.sql`); `hubble.provider.js` to be confirmed with partner access |
+| Paying cash for part of a voucher | ❌ | Vouchers are coins-only today; the spec's "customer pays the rest" needs a real payment gateway |
+| Platform coupons, stacking with coins, referrals | ✅ | `0055_platform_coupons_and_referrals.sql` |
+| Seasonal, category and festival campaigns with **budgets** | ❌ | Coupons have dates and shop types, but there's no campaign object, no budget in ₹ or coins, and no tracking of spend against a budget |
+| Double-coins and region-specific campaigns; merchant-sponsored campaigns | ❌ | |
+| Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
+| Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
+| Reward analytics, voucher revenue and cost monitoring | ⚠️ | Liability summary exists; no analytics or margin views |
+
+### §4 Shared platform
+
+| Spec item | Status | Gap |
+|---|---|---|
+| Role-based access | ✅ | `0051_admin_roles.sql`, `requirePermission` |
+| Merchant isolation, audit log, rate limiting, webhook signatures, idempotency | ✅ | Existing patterns used by the new modules |
+| OAuth token protection | ❌ | Needed for Google (§3.3 below) |
+| **Financial reconciliation module** (spec §4.3) | ❌ | Data exists (`reward_funding_records`, `rider_earnings`, `rider_payouts`, `voucher_orders`), but there's no admin screen bringing it together |
+| Monitoring and error reporting | ⚠️ | Logs and `job_runs` only; no alerts |
+| Merchant app: delivery preferences | ⚠️ | Shops choose per order (request CPSE delivery or deliver themselves); no saved preference |
+
+---
+
+## 3. Plan: Google Maps merchant integration
+
+### 3.1 Scope by phase (as the spec asks)
+
+**Phase 1: guided flow, no Google API calls**
+- Permanent storefront URL: keep a slug history and redirect old slugs.
+- Onboarding step *Connect your shop to Google Maps* after shop setup, and again from the merchant's shop settings:
+  - **Not listed:** prefill shop details (name, address, coordinates, category, hours, phone) for the merchant to copy, link to Google's Business Profile creation, and show their storefront URL to paste as the website.
+  - **Already listed:** the merchant pastes their Google Maps link or searches by name; we store the link and remind them to set the website to their storefront URL.
+- The merchant marks progress (started → submitted for verification → verified → storefront link added). The platform records each change and never claims anything on the merchant's behalf.
+- A Google section in the merchant dashboard: status, Maps link, storefront link, next step.
+- Admin list: merchants by status, a filter for stalled connections, a switch to turn the feature on or off.
+
+**Phase 2: OAuth and API, only after Google confirms our multi-merchant setup is eligible**
+- Google Cloud project; the merchant signs in with their own Google account through OAuth.
+- Store encrypted tokens, refresh them, and allow disconnect (revoke the grant and stop syncing).
+- List the merchant's own locations, link one to the shop, read verification status, set the website URL to the storefront if allowed.
+- Hourly sync job, error records, quota tracking in admin.
+
+**Phase 3: if permissions allow:** hours updates, review monitoring and replies, photos and posts, performance metrics.
+
+### 3.2 Database (next migration numbers)
+
+`main` ends at `0055`, so new work starts at **`0056`**.
+
+**`0056_storefront_slug_history.sql`** (Phase 1)
+- `store_slug_history`: `store_id`, `slug citext unique`, `replaced_at`. Rows are written by a trigger when `stores.slug` changes. The public store lookup falls back to this table and returns the current slug.
+
+**`0057_google_business.sql`** (Phase 1, with Phase 2 columns nullable)
+- `google_business_connections`: one per store.
+  - `status`: `not_started`, `in_progress`, `pending_verification`, `verified`, `linked`, `disconnected`, `error`.
+  - `path`: `new_listing`, `existing_listing`.
+  - `maps_url`, `google_location_id`, `storefront_link_status`.
+  - `last_synced_at`, `last_error`.
+  - `status_changed_by`: merchant / system / admin.
+- `google_connection_events`: append-only history of status changes and authorisations (the spec's authorization history).
+- Phase 2:
+  - `google_oauth_credentials`: encrypted access and refresh tokens, scopes, expiry, Google account email. Service-role only, never returned by any API.
+  - `google_sync_runs` and `google_sync_errors`.
+- Phase 3: `google_reviews`, `google_business_metrics`.
+
+### 3.3 Backend pieces
+
+- `backend/src/modules/google/`: routes, service, schemas.
+- `backend/src/lib/crypto.js` (Phase 2): AES-256-GCM encrypt/decrypt with a server key (`TOKEN_ENCRYPTION_KEY`) and key versioning for rotation.
+- Google client wrapped behind a small interface, so tests use a mock (same idea as the payment, delivery and voucher providers).
+- Jobs: `google-sync` (hourly), `google-token-refresh`.
+- Admin permission: new `google.manage` (operations, super admin).
+
+### 3.4 API (to be added to `backend/docs/API.md` as they ship)
+
+| Method | Path | Phase |
+|---|---|---|
+| GET | `/stores/:slug` | **Changed:** resolve old slugs to the current one |
+| GET | `/merchant/stores/:storeId/google` | 1 |
+| PUT | `/merchant/stores/:storeId/google` | 1: choose path, save Maps link, update status |
+| GET | `/merchant/stores/:storeId/google/oauth/start` | 2 |
+| GET | `/google/oauth/callback` | 2 (state parameter bound to merchant and store) |
+| GET | `/merchant/stores/:storeId/google/locations` | 2: the merchant's own locations |
+| POST | `/merchant/stores/:storeId/google/link` | 2: link one location |
+| POST | `/merchant/stores/:storeId/google/disconnect` | 2 |
+| GET | `/admin/google/connections` | 1 |
+| GET | `/admin/google/sync-errors` | 2 |
+| PUT | `/admin/google/settings` | 1 |
+
+### 3.5 Tests (spec §6, Google)
+
+New merchant without a listing; merchant with a listing; listing owned by another account; incorrect or duplicate listing; OAuth denied; token expired; verification still pending; disconnect stops sync; storefront slug changed (old link still works); attempt to change a listing without authorisation is refused.
+
+---
+
+## 4. Other remaining work
+
+| Item | Spec | Suggested approach | Estimate |
+|---|---|---|---|
+| Campaigns with budgets (double coins, festival, shop-local, region, merchant-sponsored) | §3.8 | `reward_campaigns` (type, multiplier or bonus, region, dates, budget in coins and paise, spent, usage limits, funder); earning and coupon paths check and draw down the budget under a row lock | 6–8 days |
+| Product/category exclusions for coin redemption | §3.5 | Extend `reward_settings` and the redemption check in `create_order_with_coins` | 1–2 days |
+| Proof-of-delivery photo | §1.4 | Rider uploads to private storage at drop; required when admin settings say so | 1–2 days |
+| Rider incentives and peak-hour pay; configurable max active deliveries | §1.4 | `rider_incentive_rules` with time windows; earnings rows per incentive; setting for max active deliveries | 3–4 days |
+| Delivery reports by zone/region and date range | §1.8 | Extend the admin summary; CSV export | 2 days |
+| Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |
+| Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
+| Monitoring alerts | §4.4 | Alert admins on failing jobs and provider errors | 1–2 days |
+
+**Google Maps:** Phase 1 is about 4–5 days. Phase 2 is about 6–8 days after Google approval. Phase 3 is about 5–7 days, depending on permissions.
+
+Estimates assume one developer who knows the codebase, including tests and V2 screens.
+
+---
+
+## 5. Go-live dependencies
+
+| Dependency | Blocks | Status |
+|---|---|---|
+| **Live database**: apply `0049`–`0055` in order | Everything on `main` since PR #45 | Not verified |
+| **Real payment gateway** | Real orders; voucher cash part; refunds | Only `mock` is registered (`payments/provider.js`) |
+| Rapido API access | Rapido live mode | ⏳ Business |
+| Uber Direct approval and city availability | Uber live mode | ⏳ Business |
+| Hubble partner credentials and pricing | Hubble live mode | ⏳ Business |
+| Google: Cloud project, Business Profile API access, multi-merchant eligibility | Google Phase 2 | ⏳ Business + tech |
+| Payout provider (e.g. RazorpayX) | Automated rider payouts | Optional |
+| Rider operations: insurance, safety, pay rates, pilot zones | Own-fleet launch | Operations |
+
+---
+
+## 6. Problems already on `main`
+
+Backend tests on this branch, whose code is identical to `main` (`npx vitest run --no-file-parallelism`): **2808 passed, 6 failed** (68 files).
+
+| Failing test | Cause |
+|---|---|
+| `tests/schema.test.js`: migrations numbered uniquely | Two migrations are numbered `0048` (`0048_multi_store_checkout.sql`, `0048_whatsapp_store_manager.sql`) |
+| `tests/apiDocs.test.js`: documents every mounted route | `POST /stores/assistant` and `GET /cart/all` are missing from `backend/docs/API.md` |
+| `tests/routeAudit.test.js` (3 tests): `POST /stores/assistant` auth | Returns 422 (validation) before the 401/403 auth check; either the route runs validation before auth or the audit needs a valid body |
+| `tests/integration/merchantOperations.test.js`: CSV import preview | Expected 1 created product, got 0 |
+
+The duplicate `0048` also matters for the live database. Confirm which `0048` was applied first, and decide whether the test should allow this one known duplicate or one file should be renumbered. Renumbering is only safe if the live database hasn't recorded the migration by its file name.
+
+The full `vitest run` with default parallelism was killed by the OS (exit 137, out of memory) on a 16 GB machine; `--no-file-parallelism` completes in about 5½ minutes.
+
+---
+
+## 7. Decisions needed
+
+1. **Google Phase 1 now?** It needs no Google approval and fixes the slug problem. Recommended.
+2. **Slug changes:** keep a redirect history (recommended), or lock the slug once a Google listing is linked?
+3. **Fix the 6 failing tests first?** Recommended before new feature work.
+4. **Campaigns:** who can fund them (platform only, or merchants too) and the budget units (coins, rupees or both)?
+5. **Vouchers with cash:** keep vouchers coins-only until a real gateway exists?
+6. **Next priority among the remaining items in §4.**

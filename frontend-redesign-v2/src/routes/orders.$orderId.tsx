@@ -9,6 +9,7 @@ import { formatPaise } from "@/lib/cpse/money";
 import { formatWhen, isTerminal, meaningFor, paymentFor, REFUND_WORKING_DAYS } from "@/lib/cpse/orderStatus";
 import { RequireAuth } from "@/customer/RequireAuth";
 import { cpse } from "@/customer/hooks";
+import { DeliveryTracking } from "@/customer/components/DeliveryTracking";
 import { SmartImage } from "@/components/cpse/SmartImage";
 import { OrderStamp, Stamp } from "@/components/cpse/Stamp";
 import { ErrorState, InlineError, Skel } from "@/components/cpse/States";
@@ -242,11 +243,38 @@ function OrderPage() {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold">{item.name}{item.variantName ? <span className="font-normal text-muted-foreground"> · {item.variantName}</span> : null}</span>
                     <span className="numeric text-sm text-muted-foreground">{item.quantity} × {formatPaise(item.unitPricePaise)}</span>
+                    {item.orderedQuantity > item.quantity ? (
+                      <span className="block text-xs font-semibold text-warning">You ordered {item.orderedQuantity}; the shop only had {item.quantity}.</span>
+                    ) : null}
                   </span>
                   <span className="numeric font-semibold">{formatPaise(item.lineSubtotalPaise ?? item.lineTotalPaise)}</span>
                 </li>
               ))}
             </ul>
+            {order.unavailableItems?.length ? (
+              <p className="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-sm" role="status">
+                <strong>Not available:</strong>{" "}
+                {order.unavailableItems.map((item: any) => `${item.name}${item.variantName ? ` · ${item.variantName}` : ""} × ${item.orderedQuantity ?? item.quantity}`).join(", ")}
+                . It has been taken off your bill.
+              </p>
+            ) : null}
+            {order.fulfilmentMode === "delivery" ? <DeliveryTracking orderId={order.id} onMoved={() => query.refetch()} /> : null}
+            {order.coins?.earned ? (
+              <p className="mt-3 rounded-lg bg-success/10 px-3 py-2 text-sm" role="status">
+                This order earned you <strong>{order.coins.earned} CPSE coins</strong>
+                {order.coins.reversed ? ` (${order.coins.reversed} taken back after a refund)` : ""}.{" "}
+                <Link to="/coins" className="underline">See your coins</Link>
+              </p>
+            ) : null}
+            {order.coins?.used ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                You used {order.coins.used} CPSE coins on this order ({formatPaise(order.coins.usedDiscountPaise)} off)
+                {["cancelled", "rejected"].includes(order.status) ? ". They are back in your wallet." : "."}
+              </p>
+            ) : null}
+            {order.itemsChangedAt && order.isCancellable ? (
+              <p className="mt-2 text-sm text-muted-foreground">The shop couldn't pack everything and went ahead with the rest. Don't want it like this? You can cancel the order below.</p>
+            ) : null}
             <dl className="mt-3 space-y-1.5 border-t border-dashed pt-3 text-sm">
               <Row label="Subtotal" value={formatPaise(order.totals.subtotalPaise)} />
               {order.totals.discountPaise > 0 ? <Row label="Savings" value={`−${formatPaise(order.totals.discountPaise)}`} /> : null}

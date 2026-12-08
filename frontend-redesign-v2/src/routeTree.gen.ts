@@ -11,14 +11,18 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as CoinsRouteImport } from './routes/coins'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MerchantRouteImport } from './routes/merchant'
 import { Route as MockPaymentRouteImport } from './routes/mock-payment'
 import { Route as NotificationsRouteImport } from './routes/notifications'
+import { Route as ReferRouteImport } from './routes/refer'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as RiderRouteImport } from './routes/rider'
 import { Route as SavedRouteImport } from './routes/saved'
+import { Route as VouchersRouteImport } from './routes/vouchers'
 import { Route as AccountIndexRouteImport } from './routes/account.index'
 import { Route as AccountAddressesRouteImport } from './routes/account.addresses'
 import { Route as AdminSplatRouteImport } from './routes/admin.$'
@@ -59,6 +63,7 @@ import { Route as MerchantShellRefundsRouteImport } from './routes/merchant._she
 import { Route as MerchantShellShareRouteImport } from './routes/merchant._shell.share'
 import { Route as MerchantShellSuggestionsRouteImport } from './routes/merchant._shell.suggestions'
 import { Route as MerchantShellVerificationRouteImport } from './routes/merchant._shell.verification'
+import { Route as MerchantShellWhatsappRouteImport } from './routes/merchant._shell.whatsapp'
 import { Route as StoreSlugIndexRouteImport } from './routes/store.$slug.index'
 import { Route as StoreSlugSearchRouteImport } from './routes/store.$slug.search'
 import { Route as MerchantShellInventoryIndexRouteImport } from './routes/merchant._shell.inventory.index'
@@ -77,6 +82,11 @@ const IndexRoute = IndexRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CoinsRoute = CoinsRouteImport.update({
+  id: '/coins',
+  path: '/coins',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -104,6 +114,11 @@ const NotificationsRoute = NotificationsRouteImport.update({
   path: '/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ReferRoute = ReferRouteImport.update({
+  id: '/refer',
+  path: '/refer',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RegisterRoute = RegisterRouteImport.update({
   id: '/register',
   path: '/register',
@@ -114,9 +129,19 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
   path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RiderRoute = RiderRouteImport.update({
+  id: '/rider',
+  path: '/rider',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SavedRoute = SavedRouteImport.update({
   id: '/saved',
   path: '/saved',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VouchersRoute = VouchersRouteImport.update({
+  id: '/vouchers',
+  path: '/vouchers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AccountIndexRoute = AccountIndexRouteImport.update({
@@ -322,6 +347,11 @@ const MerchantShellVerificationRoute =
     path: '/verification',
     getParentRoute: () => MerchantShellRoute,
   } as any)
+const MerchantShellWhatsappRoute = MerchantShellWhatsappRouteImport.update({
+  id: '/whatsapp',
+  path: '/whatsapp',
+  getParentRoute: () => MerchantShellRoute,
+} as any)
 const StoreSlugIndexRoute = StoreSlugIndexRouteImport.update({
   id: '/store/$slug/',
   path: '/store/$slug/',
@@ -374,14 +404,18 @@ const StoreSlugProductProductIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/coins': typeof CoinsRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/merchant': typeof MerchantRouteWithChildren
   '/mock-payment': typeof MockPaymentRoute
   '/notifications': typeof NotificationsRoute
+  '/refer': typeof ReferRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rider': typeof RiderRoute
   '/saved': typeof SavedRoute
+  '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
   '/admin/$': typeof AdminSplatRoute
   '/cart/$storeId': typeof CartStoreIdRoute
@@ -420,6 +454,7 @@ export interface FileRoutesByFullPath {
   '/merchant/share': typeof MerchantShellShareRoute
   '/merchant/suggestions': typeof MerchantShellSuggestionsRoute
   '/merchant/verification': typeof MerchantShellVerificationRoute
+  '/merchant/whatsapp': typeof MerchantShellWhatsappRoute
   '/store/$slug/search': typeof StoreSlugSearchRoute
   '/merchant/': typeof MerchantShellIndexRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
@@ -434,14 +469,18 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/coins': typeof CoinsRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/merchant': typeof MerchantShellIndexRoute
   '/mock-payment': typeof MockPaymentRoute
   '/notifications': typeof NotificationsRoute
+  '/refer': typeof ReferRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rider': typeof RiderRoute
   '/saved': typeof SavedRoute
+  '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
   '/admin/$': typeof AdminSplatRoute
   '/cart/$storeId': typeof CartStoreIdRoute
@@ -480,6 +519,7 @@ export interface FileRoutesByTo {
   '/merchant/share': typeof MerchantShellShareRoute
   '/merchant/suggestions': typeof MerchantShellSuggestionsRoute
   '/merchant/verification': typeof MerchantShellVerificationRoute
+  '/merchant/whatsapp': typeof MerchantShellWhatsappRoute
   '/store/$slug/search': typeof StoreSlugSearchRoute
   '/store/$slug': typeof StoreSlugIndexRoute
   '/merchant/inventory/history': typeof MerchantShellInventoryHistoryRoute
@@ -494,14 +534,18 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRouteWithChildren
+  '/coins': typeof CoinsRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/merchant': typeof MerchantRouteWithChildren
   '/mock-payment': typeof MockPaymentRoute
   '/notifications': typeof NotificationsRoute
+  '/refer': typeof ReferRoute
   '/register': typeof RegisterRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/rider': typeof RiderRoute
   '/saved': typeof SavedRoute
+  '/vouchers': typeof VouchersRoute
   '/account/addresses': typeof AccountAddressesRoute
   '/admin/$': typeof AdminSplatRoute
   '/cart/$storeId': typeof CartStoreIdRoute
@@ -541,6 +585,7 @@ export interface FileRoutesById {
   '/merchant/_shell/share': typeof MerchantShellShareRoute
   '/merchant/_shell/suggestions': typeof MerchantShellSuggestionsRoute
   '/merchant/_shell/verification': typeof MerchantShellVerificationRoute
+  '/merchant/_shell/whatsapp': typeof MerchantShellWhatsappRoute
   '/store/$slug/search': typeof StoreSlugSearchRoute
   '/merchant/_shell/': typeof MerchantShellIndexRoute
   '/store/$slug/': typeof StoreSlugIndexRoute
@@ -557,14 +602,18 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/admin'
+    | '/coins'
     | '/forgot-password'
     | '/login'
     | '/merchant'
     | '/mock-payment'
     | '/notifications'
+    | '/refer'
     | '/register'
     | '/reset-password'
+    | '/rider'
     | '/saved'
+    | '/vouchers'
     | '/account/addresses'
     | '/admin/$'
     | '/cart/$storeId'
@@ -603,6 +652,7 @@ export interface FileRouteTypes {
     | '/merchant/share'
     | '/merchant/suggestions'
     | '/merchant/verification'
+    | '/merchant/whatsapp'
     | '/store/$slug/search'
     | '/merchant/'
     | '/store/$slug/'
@@ -617,14 +667,18 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/admin'
+    | '/coins'
     | '/forgot-password'
     | '/login'
     | '/merchant'
     | '/mock-payment'
     | '/notifications'
+    | '/refer'
     | '/register'
     | '/reset-password'
+    | '/rider'
     | '/saved'
+    | '/vouchers'
     | '/account/addresses'
     | '/admin/$'
     | '/cart/$storeId'
@@ -663,6 +717,7 @@ export interface FileRouteTypes {
     | '/merchant/share'
     | '/merchant/suggestions'
     | '/merchant/verification'
+    | '/merchant/whatsapp'
     | '/store/$slug/search'
     | '/store/$slug'
     | '/merchant/inventory/history'
@@ -676,14 +731,18 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/admin'
+    | '/coins'
     | '/forgot-password'
     | '/login'
     | '/merchant'
     | '/mock-payment'
     | '/notifications'
+    | '/refer'
     | '/register'
     | '/reset-password'
+    | '/rider'
     | '/saved'
+    | '/vouchers'
     | '/account/addresses'
     | '/admin/$'
     | '/cart/$storeId'
@@ -723,6 +782,7 @@ export interface FileRouteTypes {
     | '/merchant/_shell/share'
     | '/merchant/_shell/suggestions'
     | '/merchant/_shell/verification'
+    | '/merchant/_shell/whatsapp'
     | '/store/$slug/search'
     | '/merchant/_shell/'
     | '/store/$slug/'
@@ -738,14 +798,18 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRouteWithChildren
+  CoinsRoute: typeof CoinsRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginRoute: typeof LoginRoute
   MerchantRoute: typeof MerchantRouteWithChildren
   MockPaymentRoute: typeof MockPaymentRoute
   NotificationsRoute: typeof NotificationsRoute
+  ReferRoute: typeof ReferRoute
   RegisterRoute: typeof RegisterRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
+  RiderRoute: typeof RiderRoute
   SavedRoute: typeof SavedRoute
+  VouchersRoute: typeof VouchersRoute
   AccountAddressesRoute: typeof AccountAddressesRoute
   CartStoreIdRoute: typeof CartStoreIdRoute
   CheckoutStoreIdRoute: typeof CheckoutStoreIdRoute
@@ -777,6 +841,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/coins': {
+      id: '/coins'
+      path: '/coins'
+      fullPath: '/coins'
+      preLoaderRoute: typeof CoinsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -814,6 +885,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof NotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/refer': {
+      id: '/refer'
+      path: '/refer'
+      fullPath: '/refer'
+      preLoaderRoute: typeof ReferRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/register': {
       id: '/register'
       path: '/register'
@@ -828,11 +906,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rider': {
+      id: '/rider'
+      path: '/rider'
+      fullPath: '/rider'
+      preLoaderRoute: typeof RiderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/saved': {
       id: '/saved'
       path: '/saved'
       fullPath: '/saved'
       preLoaderRoute: typeof SavedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/vouchers': {
+      id: '/vouchers'
+      path: '/vouchers'
+      fullPath: '/vouchers'
+      preLoaderRoute: typeof VouchersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/account/': {
@@ -1115,6 +1207,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MerchantShellVerificationRouteImport
       parentRoute: typeof MerchantShellRoute
     }
+    '/merchant/_shell/whatsapp': {
+      id: '/merchant/_shell/whatsapp'
+      path: '/whatsapp'
+      fullPath: '/merchant/whatsapp'
+      preLoaderRoute: typeof MerchantShellWhatsappRouteImport
+      parentRoute: typeof MerchantShellRoute
+    }
     '/store/$slug/': {
       id: '/store/$slug/'
       path: '/store/$slug'
@@ -1214,6 +1313,7 @@ interface MerchantShellRouteChildren {
   MerchantShellShareRoute: typeof MerchantShellShareRoute
   MerchantShellSuggestionsRoute: typeof MerchantShellSuggestionsRoute
   MerchantShellVerificationRoute: typeof MerchantShellVerificationRoute
+  MerchantShellWhatsappRoute: typeof MerchantShellWhatsappRoute
   MerchantShellIndexRoute: typeof MerchantShellIndexRoute
   MerchantShellInventoryHistoryRoute: typeof MerchantShellInventoryHistoryRoute
   MerchantShellSalesNewRoute: typeof MerchantShellSalesNewRoute
@@ -1246,6 +1346,7 @@ const MerchantShellRouteChildren: MerchantShellRouteChildren = {
   MerchantShellShareRoute: MerchantShellShareRoute,
   MerchantShellSuggestionsRoute: MerchantShellSuggestionsRoute,
   MerchantShellVerificationRoute: MerchantShellVerificationRoute,
+  MerchantShellWhatsappRoute: MerchantShellWhatsappRoute,
   MerchantShellIndexRoute: MerchantShellIndexRoute,
   MerchantShellInventoryHistoryRoute: MerchantShellInventoryHistoryRoute,
   MerchantShellSalesNewRoute: MerchantShellSalesNewRoute,
@@ -1280,14 +1381,18 @@ const MerchantRouteWithChildren = MerchantRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRouteWithChildren,
+  CoinsRoute: CoinsRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginRoute: LoginRoute,
   MerchantRoute: MerchantRouteWithChildren,
   MockPaymentRoute: MockPaymentRoute,
   NotificationsRoute: NotificationsRoute,
+  ReferRoute: ReferRoute,
   RegisterRoute: RegisterRoute,
   ResetPasswordRoute: ResetPasswordRoute,
+  RiderRoute: RiderRoute,
   SavedRoute: SavedRoute,
+  VouchersRoute: VouchersRoute,
   AccountAddressesRoute: AccountAddressesRoute,
   CartStoreIdRoute: CartStoreIdRoute,
   CheckoutStoreIdRoute: CheckoutStoreIdRoute,

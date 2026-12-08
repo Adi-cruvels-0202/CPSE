@@ -74,6 +74,65 @@ const envSchema = z.object({
   NOTIFY_WEBHOOK_URL: z.string().url().optional(),
   NOTIFY_WEBHOOK_SECRET: z.string().min(16).default('dev-only-notify-secret-change-me'),
 
+  // Run the shop from WhatsApp (src/modules/whatsapp, Meta's WhatsApp Cloud
+  // API). 'none' keeps the feature working end to end but sends nothing: every
+  // outgoing message is recorded as skipped. 'meta' needs the four values
+  // below from the Meta app (WhatsApp → API setup).
+  WHATSAPP_PROVIDER: z.enum(['none', 'meta']).default('none'),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().trim().min(1).optional(),
+  WHATSAPP_ACCESS_TOKEN: z.string().trim().min(1).optional(),
+  // Signs every webhook call (X-Hub-Signature-256); calls without it are refused.
+  WHATSAPP_APP_SECRET: z.string().trim().min(8).optional(),
+  // Any string you choose; Meta echoes it once when the webhook is registered.
+  WHATSAPP_VERIFY_TOKEN: z.string().trim().min(8).optional(),
+  // The CPSE business number shop owners message, digits with country code.
+  WHATSAPP_BUSINESS_NUMBER: z.string().trim().regex(/^[1-9][0-9]{7,14}$/, 'Digits with country code, e.g. 919876543210.').optional(),
+  WHATSAPP_API_VERSION: z.string().trim().regex(/^v[0-9]+\.[0-9]+$/).default('v23.0'),
+  // New-order alerts outside WhatsApp's 24-hour window must use a template
+  // approved in WhatsApp Manager (docs/implementation/WHATSAPP.md). Unset: such
+  // alerts are recorded as skipped with that reason.
+  WHATSAPP_ORDER_TEMPLATE: z.string().trim().min(1).optional(),
+  WHATSAPP_TEMPLATE_LANGUAGE: z.string().trim().min(2).default('en'),
+
+  // Brand gift vouchers bought with CPSE coins (src/modules/vouchers).
+  // 'mock' issues test codes and is refused in production unless
+  // VOUCHER_MOCK_ALLOWED=true (a demo deployment); 'hubble' needs the Hubble
+  // partner credentials below.
+  VOUCHER_PROVIDER: z.enum(['mock', 'hubble']).default('mock'),
+  VOUCHER_MOCK_ALLOWED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // How the MOCK provider answers: 'issue' (default), 'fail' (declines every
+  // voucher) or 'timeout' (issues but the answer is lost, so the
+  // reconciliation job has to find it). Ignored by Hubble.
+  VOUCHER_MOCK_MODE: z.enum(['issue', 'fail', 'timeout']).default('issue'),
+  HUBBLE_BASE_URL: z.string().url().optional(),
+  HUBBLE_CLIENT_ID: z.string().trim().min(1).optional(),
+  HUBBLE_CLIENT_SECRET: z.string().trim().min(1).optional(),
+  HUBBLE_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+
+  // Delivery partners (src/modules/delivery/providers). CPSE's own riders
+  // need nothing here. 'mock' partners quote and book test couriers and are
+  // refused in production unless DELIVERY_MOCK_ALLOWED=true; 'live' needs the
+  // partner credentials below (after partner API access is granted).
+  DELIVERY_MOCK_ALLOWED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // Signs the MOCK partners' webhooks (header x-cpse-signature).
+  DELIVERY_WEBHOOK_SECRET: z.string().min(16).default('dev-only-delivery-webhook-secret'),
+  RAPIDO_MODE: z.enum(['mock', 'live']).default('mock'),
+  RAPIDO_BASE_URL: z.string().url().optional(),
+  RAPIDO_API_KEY: z.string().trim().min(1).optional(),
+  RAPIDO_WEBHOOK_SECRET: z.string().trim().min(8).optional(),
+  UBER_DIRECT_MODE: z.enum(['mock', 'live']).default('mock'),
+  UBER_DIRECT_CUSTOMER_ID: z.string().trim().min(1).optional(),
+  UBER_DIRECT_CLIENT_ID: z.string().trim().min(1).optional(),
+  UBER_DIRECT_CLIENT_SECRET: z.string().trim().min(1).optional(),
+  UBER_DIRECT_WEBHOOK_SECRET: z.string().trim().min(8).optional(),
+  DELIVERY_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+
   // Intelligence (src/modules/intelligence) is deterministic and needs no
   // provider. A vision model adds two things only: recognising a product from
   // a photo and reading an invoice photo/PDF (src/lib/ai.js). 'none' turns
@@ -129,6 +188,16 @@ export function loadEnv(source = process.env) {
   }
 
   const value = parsed.data;
+
+  // Meta needs all four to send and to trust the webhook; a half-configured
+  // WhatsApp would accept messages it can never answer.
+  if (value.WHATSAPP_PROVIDER === 'meta') {
+    const needed = ['WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN', 'WHATSAPP_BUSINESS_NUMBER'];
+    const absent = needed.filter((key) => !value[key]);
+    if (absent.length) {
+      throw new Error(`Invalid environment configuration:\n${absent.map((key) => `  - ${key}: required when WHATSAPP_PROVIDER=meta`).join('\n')}`);
+    }
+  }
 
   return {
     ...value,

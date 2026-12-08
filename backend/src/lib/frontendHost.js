@@ -23,6 +23,8 @@ const FRONTEND_ROOT = path.resolve(HERE, '../../../frontend');
  *   /merchant/  the merchant app   frontend/merchant  (React + TS + Vite, base '/merchant/')
  *   /admin/     the admin portal   frontend/merchant/admin (its own page and build,
  *                                  vite.admin.config.ts → dist-admin/, base '/admin/')
+ *   /rider/     the rider app      frontend/merchant/rider (vite.rider.config.ts →
+ *                                  dist-rider/, base '/rider/')
  *
  * The customer app is mounted last: its deep-link fallback answers every
  * unknown path with its own index.html, and would swallow /merchant/* and
@@ -55,6 +57,16 @@ const APPS = [
     base: '/admin',
     dist: 'dist-admin',
     hmrPort: 24680,
+  },
+  {
+    name: 'rider',
+    dir: path.join(FRONTEND_ROOT, 'merchant'),
+    // The rider app (decision D3): its own page, build and session.
+    root: path.join(FRONTEND_ROOT, 'merchant', 'rider'),
+    config: 'vite.rider.config.ts',
+    base: '/rider',
+    dist: 'dist-rider',
+    hmrPort: 24682,
   },
   {
     name: 'customer',

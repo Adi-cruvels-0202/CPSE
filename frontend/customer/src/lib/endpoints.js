@@ -88,6 +88,8 @@ export const endpoints = {
     create: (body, idempotencyKey) => afterCartMutation(api.post('/orders', body, { idempotencyKey })),
     list: (query) => api.get('/orders', { query }),
     get: (id) => api.get(`/orders/${id}`),
+    // CPSE delivery tracking (migration 0054): rider, status, the code to give them.
+    delivery: (id) => api.get(`/orders/${id}/delivery`),
     cancel: (id, body) => api.post(`/orders/${id}/cancel`, body ?? {}),
     receipt: (id) => api.get(`/orders/${id}/receipt`),
     reorder: (id) => afterCartMutation(api.post(`/orders/${id}/reorder`, undefined)),
@@ -144,6 +146,27 @@ export const endpoints = {
     updateItem: (id, itemId, body) => api.patch(`/me/lists/${id}/items/${itemId}`, body),
     removeItem: (id, itemId) => api.delete(`/me/lists/${id}/items/${itemId}`),
     addToCart: (id, storeId) => afterCartMutation(api.post(`/me/lists/${id}/add-to-cart`, storeId ? { storeId } : {})),
+  },
+
+  // CPSE coins — the platform wallet across every shop (migration 0050).
+  rewards: {
+    mine: () => api.get('/me/rewards'),
+    ledger: (query) => api.get('/me/rewards/ledger', { query }),
+  },
+
+  // Refer a friend (migration 0055).
+  referral: {
+    mine: () => api.get('/me/referral'),
+    apply: (code) => api.post('/me/referral/apply', { code }),
+  },
+
+  // Brand gift vouchers bought with CPSE coins (migration 0053).
+  vouchers: {
+    catalogue: () => api.get('/vouchers'),
+    mine: (query) => api.get('/me/vouchers', { query }),
+    one: (voucherId) => api.get(`/me/vouchers/${voucherId}`),
+    // The key must survive a retry, so the caller makes it once per purchase.
+    buy: (body, idempotencyKey) => api.post('/me/vouchers', body, { idempotencyKey }),
   },
 
   loyalty: {

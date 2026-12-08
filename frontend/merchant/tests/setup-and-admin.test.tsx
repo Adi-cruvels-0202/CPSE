@@ -193,14 +193,12 @@ const portal = (extra: any[] = []) => fakeServer([
 describe('admin portal', () => {
   beforeEach(() => writeAdminSession({ accessToken: 'admin-token', refreshToken: 'admin-refresh' }));
 
-  it('shows every section in one sidebar, with no roles', async () => {
+  it('shows every section in one sidebar for a super admin', async () => {
     portal();
     await render(adminApp(), { path: '/admin' });
     await waitFor(() => text().includes('Needs attention'));
     const nav = document.querySelector('nav[aria-label="Admin"]')!.textContent!;
-    for (const page of ['Overview', 'Store verification', 'Stores', 'Accounts', 'Escalated support', 'Activity log']) expect(nav).toContain(page);
-    expect(nav).not.toContain('Admins');
-    expect(text()).not.toMatch(/superadmin|reviewer/i);
+    for (const page of ['Overview', 'Store verification', 'Stores', 'Accounts', 'Escalated support', 'Rewards', 'Admins', 'Activity log']) expect(nav).toContain(page);
     expect(text()).toContain('Approved store · Kirana');
   });
 

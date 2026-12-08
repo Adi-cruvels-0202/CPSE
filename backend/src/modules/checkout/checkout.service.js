@@ -1,3 +1,4 @@
+import { coinsForCheckout } from '../rewards/rewards.service.js';
 import { unprocessable } from '../../lib/errors.js';
 import { priceTotals, meetsMinimumOrder, formatPaise, allocateDiscount, deliveryFeeFor } from '../../lib/pricing.js';
 import { evaluateBenefits } from '../benefits/benefits.service.js';
@@ -72,7 +73,7 @@ export const storeSnapshot = (store) => ({
  */
 export async function buildQuote(
   customerId,
-  { storeId, fulfilmentMode, addressId, customerNote, couponCode = null, redeemPoints = null, substitutionPreference = null },
+  { storeId, fulfilmentMode, addressId, customerNote, couponCode = null, redeemPoints = null, redeemCoins = null, substitutionPreference = null },
 ) {
   const { store, cart, lines } = await loadCart(customerId, storeId);
 
@@ -127,7 +128,19 @@ export async function buildQuote(
         })
       : null;
   for (const blocker of benefits?.blockers ?? []) blockers.push(blocker);
-  const discountPaise = benefits && benefits.blockers.length === 0 ? benefits.discountPaise : 0;
+  const benefitDiscount = benefits && benefits.blockers.length === 0 ? benefits.discountPaise : 0;
+
+  // CPSE coins (migration 0052), on what is left of the items after any
+  // coupon and shop points. Shown on every quote so the screen can offer them.
+  const coinCheck = await coinsForCheckout(customerId, store, {
+    requestedCoins: redeemCoins ?? 0,
+    itemValuePaise: Math.max(itemSubtotal - benefitDiscount, 0),
+    couponApplied: Boolean(benefits?.couponRow),
+    // A coupon may say it cannot be combined with coins (migration 0055).
+    couponBlocksCoins: benefits?.couponRow?.stackable_with_coins === false,
+  });
+  for (const blocker of coinCheck.blockers) blockers.push(blocker);
+  const discountPaise = benefitDiscount + coinCheck.coins.discountPaise;
   const waivedDeliveryPaise = benefits && benefits.blockers.length === 0 ? benefits.waivedDeliveryPaise : 0;
 
   // The discount's share of each line lowers that line's taxable value.
@@ -184,12 +197,13 @@ export async function buildQuote(
     totals,
     freeDelivery,
     benefits: benefits ? { coupon: benefits.coupon, loyalty: benefits.loyalty } : null,
+    coins: coinCheck.coins,
     substitutionPreference: substitutionPreference ?? null,
     blockers,
     warnings,
     canPlaceOrder: blockers.length === 0,
     // Everything order creation needs, so it never re-derives pricing.
-    _internal: { store, address, lines: purchasable, totals, benefits },
+    _internal: { store, address, lines: purchasable, totals, benefits, coins: coinCheck.coins },
   };
 }
 
@@ -212,7 +226,9 @@ export async function quoteCheckoutGroup(customerId, input) {
     ...(shop.fulfilmentMode === 'delivery' && input.addressId ? { addressId: input.addressId } : {}),
     ...(shop.couponCode ? { couponCode: shop.couponCode } : {}),
     ...(shop.redeemPoints ? { redeemPoints: shop.redeemPoints } : {}),
+    ...(shop.redeemCoins ? { redeemCoins: shop.redeemCoins } : {}),
   })));
+  const coinBlocker = await groupCoinsBlocker(customerId, quotes);
   const publicQuotes = quotes.map(toPublicQuote);
   const stores = quotes.map((quote) => quote._internal.store);
   const paymentMethods = [];
@@ -229,10 +245,28 @@ export async function quoteCheckoutGroup(customerId, input) {
     totals,
     paymentMethods,
     paymentBlockers: stores.filter((store) => !store.accepts_online).map((store) => ({ storeId: store.id, storeName: store.name, code: 'ONLINE_PAYMENT_UNAVAILABLE' })),
-    canPlaceOrder: publicQuotes.every((quote) => quote.canPlaceOrder) && paymentMethods.length > 0,
-    blockers: publicQuotes.flatMap((quote) => quote.blockers.map((blocker) => ({ storeId: quote.storeId, storeName: quote.store.name, ...blocker }))),
+    canPlaceOrder: publicQuotes.every((quote) => quote.canPlaceOrder) && paymentMethods.length > 0 && !coinBlocker,
+    blockers: [
+      ...publicQuotes.flatMap((quote) => quote.blockers.map((blocker) => ({ storeId: quote.storeId, storeName: quote.store.name, ...blocker }))),
+      ...(coinBlocker ? [coinBlocker] : []),
+    ],
+    coinsUsed: quotes.reduce((sum, quote) => sum + (quote._internal.coins?.coinsUsed ?? 0), 0),
     warnings: publicQuotes.flatMap((quote) => quote.warnings.map((warning) => ({ storeId: quote.storeId, storeName: quote.store.name, ...warning }))),
   };
+}
+
+/**
+ * Each shop's quote checks coins against the whole wallet; together they must
+ * not ask for more than it holds. (The database checks again when the orders
+ * are written, under a lock.)
+ */
+export async function groupCoinsBlocker(customerId, quotes) {
+  const used = quotes.reduce((sum, quote) => sum + (quote._internal.coins?.coinsUsed ?? 0), 0);
+  if (used === 0) return null;
+  const available = quotes[0]._internal.coins?.availableCoins ?? 0;
+  return used > available
+    ? { code: 'INSUFFICIENT_COINS', message: `You are using ${used} coins across these shops but have ${available}.` }
+    : null;
 }
 
 /**

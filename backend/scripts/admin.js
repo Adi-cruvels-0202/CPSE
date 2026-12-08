@@ -1,9 +1,9 @@
 /**
- * Platform admins from the command line. The admin portal (/admin) is run by
- * one admin who can do everything; this is how that admin is made.
+ * Platform admins from the command line — mainly to make the first super
+ * admin, who can then manage the rest in the portal (Admin → Admins).
  *
  *   npm run admin -- list
- *   npm run admin -- grant  <email>
+ *   npm run admin -- grant  <email> [role]   role: super_admin (default), operations, finance, support
  *   npm run admin -- revoke <email>
  *
  * The account must already exist (signed up in the customer app) and must not
@@ -12,6 +12,7 @@
  */
 import { supabaseAdmin } from '../src/lib/supabase.js';
 import { recordAdminAction } from '../src/modules/admin/adminLog.js';
+import { ROLES } from '../src/lib/adminPermissions.js';
 
 const OPERATOR = { id: null, email: 'operator (scripts/admin.js)' };
 
@@ -33,24 +34,26 @@ async function isAdmin(id) {
   return Boolean(data);
 }
 
-const [command, email] = process.argv.slice(2);
+const [command, email, roleArg] = process.argv.slice(2);
+const role = roleArg ?? 'super_admin';
 
 if (command === 'list') {
-  const { data, error } = await supabaseAdmin.from('platform_admins').select('email, created_at').order('created_at');
+  const { data, error } = await supabaseAdmin.from('platform_admins').select('email, role, created_at').order('created_at');
   if (error) stop(error.message);
   if (!data.length) console.log('No admin yet. Make one with: npm run admin -- grant <email>');
-  for (const row of data) console.log(`${row.email}  (since ${String(row.created_at).slice(0, 10)})`);
+  for (const row of data) console.log(`${row.email}  ${row.role ?? 'super_admin'}  (since ${String(row.created_at).slice(0, 10)})`);
 } else if (command === 'grant') {
-  if (!email) stop('Usage: npm run admin -- grant <email>');
+  if (!email) stop('Usage: npm run admin -- grant <email> [role]');
+  if (!ROLES[role]) stop(`Unknown role "${role}". Use one of: ${Object.keys(ROLES).join(', ')}.`);
   const user = await account(email);
   if (user.suspended_at) stop(`${email} is suspended. Reinstate it first.`);
   const { data: merchant } = await supabaseAdmin.from('merchants').select('id').eq('id', user.id).maybeSingle();
   if (merchant) stop(`${email} is a shop account. The admin needs their own account, separate from any shop.`);
   if (await isAdmin(user.id)) stop(`${email} is already an admin.`);
-  const { error } = await supabaseAdmin.from('platform_admins').insert({ id: user.id, email: user.email, full_name: user.full_name ?? null });
+  const { error } = await supabaseAdmin.from('platform_admins').insert({ id: user.id, email: user.email, full_name: user.full_name ?? null, role });
   if (error) stop(`Could not add the admin: ${error.message}`);
-  await recordAdminAction(OPERATOR, { action: 'admin_added', targetType: 'admin', targetId: user.id, targetLabel: user.email });
-  console.log(`${email} is now an admin. Sign in at /admin.`);
+  await recordAdminAction(OPERATOR, { action: 'admin_added', targetType: 'admin', targetId: user.id, targetLabel: user.email, details: { role } });
+  console.log(`${email} is now an admin (${role}). Sign in at /admin.`);
 } else if (command === 'revoke') {
   if (!email) stop('Usage: npm run admin -- revoke <email>');
   const user = await account(email);

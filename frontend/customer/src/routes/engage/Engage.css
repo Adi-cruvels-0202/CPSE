@@ -139,3 +139,22 @@
   display: grid;
   gap: 0.2rem;
 }
+
+/* CPSE coins (platform rewards). */
+.coins__card { display: grid; gap: var(--space-4, 1rem); }
+.coins__balance { display: grid; gap: 0.15rem; }
+.coins__amount { font-size: 2.25rem; font-weight: 800; line-height: 1.1; }
+.coins__ways { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+.coins__history { list-style: none; margin: 0; padding: 0; display: grid; }
+.coins__history > li { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--border, #e5e7eb); }
+.coins__history > li:last-child { border-bottom: 0; }
+.coins__history-body { display: grid; gap: 0.15rem; min-width: 0; }
+.coins__change { white-space: nowrap; font-weight: 700; color: var(--text-muted, #6b7280); }
+.coins__change.is-in { color: var(--text-brand); }
+.coins__change.is-out { color: var(--danger-text, #b91c1c); }
+
+/* Brand vouchers bought with CPSE coins */
+.vouchers__grid { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3, 0.75rem); grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); }
+.vouchers__brand { display: grid; gap: var(--space-2, 0.5rem); align-content: start; }
+.vouchers__options { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.vouchers__code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.04em; word-break: break-all; }

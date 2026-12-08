@@ -15,6 +15,7 @@ import { RemoteImage } from '../../components/RemoteImage.jsx';
 import { ErrorState, LoadingBlock, Skeleton } from '../../components/states/States.jsx';
 import { FormError } from '../../components/FormError.jsx';
 import { OrderTimeline } from './OrderTimeline.jsx';
+import { DeliveryTracking } from './DeliveryTracking.jsx';
 import { RefundSection, SubstitutionSection, substitutionPreferenceLabel } from './OrderExtras.jsx';
 import './Orders.css';
 
@@ -165,11 +166,33 @@ export function OrderPage() {
                 <span className="muted">
                   {item.quantity} × {formatPaise(item.unitPricePaise)}
                 </span>
+                {item.orderedQuantity > item.quantity ? (
+                  <span className="order__item-short">
+                    You ordered {item.orderedQuantity}; the shop only had {item.quantity}.
+                  </span>
+                ) : null}
               </span>
               <span className="numeric">{formatPaise(item.lineSubtotalPaise ?? item.lineTotalPaise)}</span>
             </li>
           ))}
         </ul>
+
+        {order.unavailableItems?.length ? (
+          <div className="notice order__unavailable" role="status">
+            <p>
+              <strong>Not available:</strong>{' '}
+              {order.unavailableItems
+                .map((item) => `${item.name}${item.variantName ? ` · ${item.variantName}` : ''} × ${item.orderedQuantity ?? item.quantity}`)
+                .join(', ')}
+              . It has been taken off your bill.
+            </p>
+          </div>
+        ) : null}
+        {order.itemsChangedAt && order.isCancellable ? (
+          <p className="muted">
+            The shop couldn't pack everything and went ahead with the rest. Don't want it like this? You can cancel the order below.
+          </p>
+        ) : null}
 
         <dl className="order__totals">
           <Row label="Subtotal">{formatPaise(order.totals.subtotalPaise)}</Row>
@@ -193,6 +216,22 @@ export function OrderPage() {
       </section>
 
       <Fulfilment order={order} />
+
+      {order.fulfilmentMode === 'delivery' ? <DeliveryTracking orderId={order.id} onDelivered={refetch} /> : null}
+
+      {order.coins?.earned ? (
+        <p className="notice notice--success" role="status">
+          This order earned you <strong>{order.coins.earned} CPSE coins</strong>
+          {order.coins.reversed ? ` (${order.coins.reversed} taken back after a refund)` : ''}. <Link to="/coins">See your coins</Link>
+        </p>
+      ) : null}
+
+      {order.coins?.used ? (
+        <p className="muted">
+          You used {order.coins.used} CPSE coins on this order ({formatPaise(order.coins.usedDiscountPaise)} off)
+          {['cancelled', 'rejected'].includes(order.status) ? '. They are back in your wallet.' : '.'}
+        </p>
+      ) : null}
 
       {substitutionPreferenceLabel(order.substitutionPreference) ? (
         <p className="muted">If something is out of stock: {substitutionPreferenceLabel(order.substitutionPreference)}.</p>

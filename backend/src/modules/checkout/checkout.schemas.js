@@ -8,6 +8,8 @@ export const fulfilmentMode = z.enum(['pickup', 'delivery'], {
 export const benefitFields = {
   couponCode: z.string().trim().regex(/^[A-Za-z0-9_-]{3,30}$/, 'Not a valid coupon code.').nullish(),
   redeemPoints: z.number().int().min(0).max(10_000_000).nullish(),
+  // CPSE coins (migration 0052).
+  redeemCoins: z.number().int().min(0).max(10_000_000).nullish(),
   substitutionPreference: z.enum(['contact_me', 'allow_similar', 'no_substitutions']).nullish(),
 };
 
@@ -33,6 +35,7 @@ const groupShopSelection = z.object({
   fulfilmentMode,
   couponCode: benefitFields.couponCode,
   redeemPoints: benefitFields.redeemPoints,
+  redeemCoins: benefitFields.redeemCoins,
 }).strict();
 
 /** One shared address, with a fulfilment choice for each shop in the basket. */

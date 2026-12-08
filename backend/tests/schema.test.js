@@ -53,8 +53,26 @@ describe('migration files', () => {
     const names = (await migrations).map((m) => m.name);
     expect(names.length).toBeGreaterThan(0);
 
+    // Two branches each added a 0048 before either was merged. The files touch
+    // unrelated tables, are already referenced by name in the docs and may be
+    // applied in a live database, so they stay as they are (decision D8 in
+    // docs/implementation/DELIVERY_AND_REWARDS_PLAN.md). This pair is the only
+    // allowed duplicate: any other repeated number still fails here.
+    const KNOWN_DUPLICATES = { '0048': ['0048_multi_store_checkout.sql', '0048_whatsapp_store_manager.sql'] };
+
+    const byPrefix = new Map();
+    for (const name of names) {
+      const prefix = name.slice(0, 4);
+      byPrefix.set(prefix, [...(byPrefix.get(prefix) ?? []), name]);
+    }
+    const duplicates = [...byPrefix].filter(([prefix, files]) => {
+      if (files.length < 2) return false;
+      const allowed = KNOWN_DUPLICATES[prefix];
+      return !allowed || [...files].sort().join() !== [...allowed].sort().join();
+    });
+    expect(duplicates).toEqual([]);
+
     const prefixes = names.map((name) => name.slice(0, 4));
-    expect(new Set(prefixes).size).toBe(prefixes.length);
     expect([...prefixes]).toEqual([...prefixes].sort());
 
     // Enums and the shared trigger functions must precede every table.

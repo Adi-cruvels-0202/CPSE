@@ -1,7 +1,8 @@
 # CPSE Project Overview
 
 > Product and engineering handoff for CPSE (Customer Portal & Shopping Experience).
-> This document captures the product concept, decisions, implemented capabilities, interaction history, and remaining work visible in the repository as of **7 December 2026**.
+> This document captures the product concept, decisions, implemented capabilities, interaction history, and remaining work visible in the repository as of **9 December 2026** (`main` at `4398842`, migrations through `0055`).
+> The delivery network, rider app, platform coins, vouchers, platform coupons/referrals and admin roles are summarised in §9a; their detailed record is [`docs/implementation/DELIVERY_AND_REWARDS_PLAN.md`](docs/implementation/DELIVERY_AND_REWARDS_PLAN.md) §13. What the new-phase spec still needs is in [`docs/new-phase/GAP_ANALYSIS.md`](docs/new-phase/GAP_ANALYSIS.md).
 
 ## 1. Product in one sentence
 
@@ -53,7 +54,9 @@ The project currently contains the original applications and a redesigned V2 exp
 
 The main checkout and payment flow, store routes, sign-in links and admin entry points in V2 should stay inside `/v2`. The original V1 URLs intentionally remain separate. The route mounting is implemented in `backend/src/lib/frontendHost.js`.
 
-The current branch is `multi-store-cart-checkout`. The latest visible commits are `c7bebcc` (multi-shop cart checkout) and `deec7c9` (grouped checkout payment initiation). This is source code state; whether a deployment has these commits depends on which branch was merged and deployed.
+`main` includes the multi-shop checkout (PRs #43/#44), WhatsApp store manager, partial packing, and the delivery network and rewards work (PR #45). This is source code state; whether a deployment has these commits depends on which branch was merged and deployed.
+
+The rider app is served at `/rider` (V1 build) and `/v2/rider`.
 
 ## 5. Technical architecture
 
@@ -61,7 +64,7 @@ The current branch is `multi-store-cart-checkout`. The latest visible commits ar
 
 - Node.js with Express, ECMAScript modules and JavaScript.
 - Supabase Auth and PostgreSQL, accessed from the server using the service-role key.
-- SQL migrations are numbered and applied in order by the project owner in Supabase. The repository currently has migrations through `0048_multi_store_checkout.sql`.
+- SQL migrations are numbered and applied in order by the project owner in Supabase. The repository currently has migrations through `0055_platform_coupons_and_referrals.sql`. Two files share the number `0048` (`0048_multi_store_checkout.sql`, `0048_whatsapp_store_manager.sql`); `tests/schema.test.js` flags this.
 - Zod schemas validate route parameters, query values and request bodies. Merchant records are scoped to owned stores; customer data is scoped to the signed-in customer.
 - Money is integer paise. The server recalculates prices and totals instead of trusting client values.
 - Orders preserve product, price, variant and address snapshots so later edits do not rewrite order history.
@@ -140,7 +143,7 @@ The mobile merchant home is intended to be concise: a small set of essential sum
 
 ## 8. Platform admin concept
 
-The admin is a separate role and route, with its own sign-in and session boundaries. The desired design follows the merchant visual language while remaining focused on platform tasks.
+The admin is a separate role and route, with its own sign-in and session boundaries. Since migration `0051`, each admin has a role (super admin, operations, finance, support) and every admin route checks one permission on the server; menus show only what the role may use. The desired design follows the merchant visual language while remaining focused on platform tasks.
 
 Admin capabilities include:
 
@@ -151,6 +154,15 @@ Admin capabilities include:
 - Admin navigation that remains usable on mobile, with secondary pages grouped in a “More” menu instead of a cramped horizontal strip.
 
 V2 admin sign-in and route are intended to be `/v2/admin` and its nested pages. User feedback explicitly asked to avoid admin links accidentally landing on V1 `/admin` after navigating from the V2 customer or merchant login.
+
+## 9a. Delivery network, rewards and admin roles (on `main`)
+
+- **Delivery network:** a shop requests CPSE delivery on an accepted delivery order; an orchestrator quotes CPSE's own riders and partners and chooses by the admin's rule. Riders get timed offers with reassignment; pickup and drop OTPs; the delivery moves the order through `transitionOrder()`. Customers see tracking on the order page. Rapido and Uber Direct adapters run on mock partners until partner access. Migration `0054`, `backend/src/modules/delivery/`.
+- **Riders:** sign-up, KYC documents in private storage, admin approval, online status, offers, deliveries, earnings and manually recorded payouts, in the `/rider` app.
+- **CPSE coins:** one platform wallet per customer, separate from each shop's own loyalty points. Earned on completed orders, held in a return window, expired oldest-first, reversed on refunds, spent at single and multi-shop checkout with a recorded platform/merchant funding split. Shops can opt out. Migrations `0050`, `0052`.
+- **Brand vouchers:** bought with coins, issued through a voucher provider (mock today, Hubble adapter waiting for partner access), with reconciliation of unknown outcomes. Migration `0053`.
+- **Platform coupons and referrals:** CPSE-wide coupons on the existing coupon engine, stacking rules with coins, and referral codes that reward both customers once. Migration `0055`.
+- **Admin roles and permissions:** migration `0051`, `src/lib/adminPermissions.js`.
 
 ## 9. Commerce and platform capabilities already represented in the project
 
@@ -196,7 +208,7 @@ The broad roadmap and code cover these areas. Detailed status and evidence live 
 
 Customers should be able to add products from multiple shops into one cart, review grouped shop sections, and place one combined payment when the participating shops support online payment. CPSE then creates separate shop orders so each merchant receives only its own products and can fulfil/track its own order. Customers see the group payment/checkout and shop-specific order status.
 
-### Current implementation in this branch
+### Current implementation
 
 - Migration `0048_multi_store_checkout.sql` adds the group checkout/order structure and related data operations.
 - Cart API supports reading a customer’s carts across shops.
@@ -206,7 +218,7 @@ Customers should be able to add products from multiple shops into one cart, revi
 - Order detail pages expose related shop orders/tracking.
 - Payment initiation now stores the provider reference once on the shared payment record. Child allocation rows keep their own amount/status and read the shared reference through their parent.
 - The grouped checkout names shops that prevent online combined payment, so a disabled payment action has an explanation.
-- The two latest commits are on `multi-store-cart-checkout`.
+- Merged to `main` through PRs #43 and #44.
 
 ### Rules and limits to preserve
 
@@ -256,6 +268,7 @@ This is a thematic summary, not a substitute for `git log` or the requirements m
 - Added customer-home product/shop matching and multi-item shopping-list comparison.
 - Added merchant partial-packing and WhatsApp-related workflows in recent feature history.
 - Added multi-shop cart, grouped checkout/order/payment allocation and fixed the provider-reference collision found during payment initiation.
+- Added platform coins (wallet, checkout redemption, vouchers), admin roles, the delivery network with riders and partner adapters, platform coupons and referrals (PR #45).
 
 Useful recent Git history:
 
@@ -283,13 +296,14 @@ Useful recent Git history:
 - Customer, merchant and admin V2 route families.
 - Local shop discovery, product-aware search, favourites, assistants and customer commerce flow.
 - Merchant operations and platform admin areas described in the implementation matrix.
-- Multi-shop cart and combined grouped checkout/payment allocation on the current feature branch.
+- Multi-shop cart and combined grouped checkout/payment allocation.
+- Delivery network and rider app, CPSE coins and vouchers, platform coupons and referrals, admin roles (partners on mock providers).
 
 ### Still dependent on external setup or real-world validation
 
 - **Real payment gateway:** configure and integrate a provider; current checkout uses `mock` only.
 - **SMS/WhatsApp/email delivery:** configure a delivery provider/webhook and credentials. In-app notifications exist; external notifications must not be represented as sent until the provider confirms them.
-- **Live database verification:** confirm the target Supabase project exists, apply migrations through `0048` in order, and verify seeded users/stores and policies against it.
+- **Live database verification:** confirm the target Supabase project exists, apply migrations through `0055` in order (note the two `0048` files), and verify seeded users/stores and policies against it.
 - **Real customer end-to-end testing:** exercise login, multi-shop cart, all payment outcomes and independent merchant fulfilment against the deployed database.
 - **Real device checks:** confirm mobile layout, camera barcode scanning, location/browser behavior, keyboard and assistive technology on physical devices. Automated tests cannot prove all browser/device behaviors.
 - **Vision accuracy:** test Gemini product/invoice reading with real shop photos and handwritten bills; current code validates proposed fields but real-world accuracy needs evaluation.
@@ -305,7 +319,7 @@ Useful recent Git history:
 ## 15. Important limitations and cautions
 
 - Do not assume a Git push means the Render deployment is already updated. Render builds whichever branch/commit its service is configured to deploy.
-- Do not assume live SQL has every migration simply because a migration file exists. Confirm the deployment database has migrations `0001` through `0048` in order before exercising the new multi-shop flow.
+- Do not assume live SQL has every migration simply because a migration file exists. Confirm the deployment database has migrations `0001` through `0055` in order before exercising the multi-shop, delivery or rewards flows.
 - The payment-provider reference fix prevents the same provider reference from being written into multiple child payment rows where a unique constraint exists. Parent payment owns the shared reference; allocations retain child amounts/statuses.
 - A mock payment success is not a real payment settlement and should not be used as evidence of production payment readiness.
 - Some repository planning notes describe an earlier customer-only phase or an older V2 completion state. Treat them as historical unless their statements agree with current code and route setup.
@@ -333,6 +347,8 @@ For the multi-shop feature, the release sequence should be: review the feature b
 | How do I install/run/deploy? | `README.md`, `DEPLOYMENT.md`, `docs/implementation/ENVIRONMENT_AND_SETUP.md` |
 | Which API routes exist? | `backend/docs/API.md` |
 | What does V2 route where? | `backend/src/lib/frontendHost.js`, `frontend-redesign-v2/src/router.tsx`, `frontend-redesign-v2/src/merchant/router.tsx` |
+| Delivery network and rewards: what was built and how? | `docs/implementation/DELIVERY_AND_REWARDS_PLAN.md` §13 |
+| What does the new-phase spec still need? | `docs/new-phase/GAP_ANALYSIS.md` |
 | How does grouped checkout work? | `backend/migrations/0048_multi_store_checkout.sql`, backend cart/checkout/order/payment modules, V2 cart and `/checkout/group` route |
 | What did recent changes do? | `git log --oneline --decorate` and commit bodies |
 

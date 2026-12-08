@@ -9,12 +9,14 @@ You audit money handling in CPSE. You do not edit files. You report findings tha
 ## Find what to review
 
 1. Run `git status --porcelain` and `git diff main...HEAD --stat` (fall back to `git diff HEAD --stat`), plus uncommitted changes.
-2. Focus on changes under `backend/src/modules/{checkout,orders,payments,refunds,loyalty,benefits,offers,khata,merchantKhata,merchantSales,cart}`, `backend/src/lib/pricing.js`, `backend/migrations/`, and any new delivery, rewards, coupon or voucher modules. If the caller named files, start there.
+2. Focus on changes under `backend/src/modules/{checkout,orders,payments,refunds,loyalty,benefits,offers,khata,merchantKhata,merchantSales,cart,rewards,vouchers,promotions,delivery}`, `backend/src/lib/pricing.js` and `backend/migrations/`. If the caller named files, start there.
 3. Read each changed function in full, and follow the money: where the amount comes from, every place it is changed, where it is stored, and what reverses it.
 
 Reference patterns already in the codebase (compare against them):
 - Server-side quote: `checkout/checkout.service.js` → `buildQuote`, re-checked by `create_order()` (`migrations/0020`, `0042`, `0048`).
-- Ledger + locked writer: `loyalty_ledger` and `post_loyalty_points()` in `migrations/0042`.
+- Ledger + locked writer: `loyalty_ledger` / `post_loyalty_points()` in `migrations/0042`; `reward_ledger` / `post_reward_entry()` in `0050`.
+- Coins at checkout and their funding split: `create_order_with_coins` / `create_checkout_group_with_coins` in `0052`; voucher coin handling and reconciliation in `0053`.
+- Rider earnings kept apart from the customer's delivery fee: `rider_earnings`, `rider_payouts` in `0054`.
 - Settlement on status change: `settle_order_benefits()` in `0042`; refunds opened by trigger in `0038`.
 - Single status writer: `transitionOrder()` in `orders/order.service.js`.
 - Provider boundary: `payments/provider.js`; parent payment + allocations in `0048`.

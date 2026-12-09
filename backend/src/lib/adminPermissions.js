@@ -23,6 +23,8 @@ export const PERMISSIONS = Object.freeze([
   'delivery.manage',
   'riders.manage',
   'payouts.manage',
+  'google.view',
+  'google.manage',
   'admins.manage',
 ]);
 
@@ -30,7 +32,7 @@ export const ROLES = Object.freeze({
   super_admin: PERMISSIONS,
   operations: [
     'overview.view', 'stores.view', 'stores.review', 'stores.unpublish', 'accounts.view', 'support.handle', 'log.view',
-    'rewards.view', 'delivery.view', 'delivery.manage', 'riders.manage',
+    'rewards.view', 'delivery.view', 'delivery.manage', 'riders.manage', 'google.view', 'google.manage',
   ],
   finance: [
     'overview.view', 'stores.view', 'accounts.view', 'log.view', 'rewards.view', 'rewards.configure', 'rewards.adjust',
@@ -38,6 +40,7 @@ export const ROLES = Object.freeze({
   ],
   support: [
     'overview.view', 'stores.view', 'accounts.view', 'accounts.suspend', 'support.handle', 'log.view', 'rewards.view', 'delivery.view',
+    'google.view',
   ],
 });
 

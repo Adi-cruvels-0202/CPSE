@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useNavigate } from './router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Coins, LayoutGrid, MessageSquareWarning, ShieldCheck, Store, UserRound, History, Loader2 } from 'lucide-react';
+import { Coins, LayoutGrid, MapPin, MessageSquareWarning, ShieldCheck, Store, UserRound, History, Loader2 } from 'lucide-react';
 import { useRouterState } from '@tanstack/react-router';
 import {
   adminApi, readAdminSession, writeAdminSession,
@@ -10,6 +10,7 @@ import {
 } from './adminApi';
 import { DeliveryPage, RidersPage } from './AdminDelivery';
 import { PlatformCoupons, Referrals } from './AdminPromotions';
+import { GooglePage } from './AdminGoogle';
 import { ApiError, errorMessage } from '@/merchant/api/client';
 import { useToast } from '@/merchant/hooks/useToast';
 import { Logo } from '@/components/cpse/Logo';
@@ -38,7 +39,7 @@ const useCan = () => {
 };
 const PAGE_PERMISSION: Record<string, string> = {
   '/admin/overview': 'overview.view', '/admin/verifications': 'stores.review', '/admin/stores': 'stores.view', '/admin/accounts': 'accounts.view',
-  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
+  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/google': 'google.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
 };
 const allowed = (admin: AdminMe) => (item: { to: string }) => !admin.permissions || admin.permissions.includes(PAGE_PERMISSION[item.to] ?? '');
 
@@ -60,6 +61,7 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/rewards', label: 'Rewards', icon: <IconTag size={18} /> },
   { to: '/admin/delivery', label: 'Delivery', icon: <IconStore size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <IconUser size={18} /> },
+  { to: '/admin/google', label: 'Google Maps', icon: <MapPin size={18} /> },
   { to: '/admin/admins', label: 'Admins', icon: <IconUser size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <IconHistory size={18} /> },
 ];
@@ -76,6 +78,7 @@ const MORE_NAV = [
   { to: '/admin/rewards', label: 'Rewards', icon: <Coins size={18} /> },
   { to: '/admin/delivery', label: 'Delivery', icon: <Store size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <UserRound size={18} /> },
+  { to: '/admin/google', label: 'Google Maps', icon: <MapPin size={18} /> },
   { to: '/admin/admins', label: 'Admins', icon: <UserRound size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <History size={18} /> },
 ];
@@ -186,6 +189,7 @@ export default function AdminApp() {
               <Route path="rewards" element={<Gate permission="rewards.view"><RewardsPage /></Gate>} />
               <Route path="delivery" element={<Gate permission="delivery.view"><DeliveryRoute /></Gate>} />
               <Route path="riders" element={<Gate permission="delivery.view"><RidersRoute /></Gate>} />
+              <Route path="google" element={<Gate permission="google.view"><GoogleRoute /></Gate>} />
               <Route path="admins" element={<Gate permission="admins.manage"><AdminsPage /></Gate>} />
               <Route path="log" element={<Gate permission="log.view"><LogPage /></Gate>} />
               <Route path="*" element={<Navigate to={nav[0]?.to ?? '/admin/overview'} replace />} />
@@ -851,6 +855,11 @@ const SHOP_TYPE_LABELS: Record<string, string> = {
 function DeliveryRoute() {
   const can = useCan();
   return <DeliveryPage can={can} />;
+}
+
+function GoogleRoute() {
+  const can = useCan();
+  return <GooglePage can={can} />;
 }
 
 function RidersRoute() {

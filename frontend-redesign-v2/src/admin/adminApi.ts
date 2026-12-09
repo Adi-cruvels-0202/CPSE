@@ -232,6 +232,15 @@ export interface RewardSummary {
   redeemed: number; outstanding: number; liabilityPaise: number; wallets: number;
 }
 
+export interface GoogleSettings { isEnabled: boolean }
+export type GoogleConnectionStatus = 'in_progress' | 'pending_verification' | 'verified' | 'disconnected';
+export interface AdminGoogleConnection {
+  store: { id: string; name: string | null; slug: string | null; city: string | null; isPublished: boolean };
+  status: GoogleConnectionStatus; path: 'new_listing' | 'existing_listing' | null; mapsUrl: string | null;
+  storefrontLinked: boolean; storefrontLinkOutdated: boolean; statusChangedAt: string | null; updatedAt: string | null; stalled: boolean;
+}
+export type GoogleCounts = Record<GoogleConnectionStatus | 'stalled', number>;
+
 export const adminApi = {
   login: (email: string, password: string) =>
     post<{ admin: AdminMe; session: AdminSession }>("/admin/auth/login", { email, password }),
@@ -293,6 +302,10 @@ export const adminApi = {
   decideRider: (riderId: string, decision: 'approve' | 'reject' | 'suspend' | 'reinstate', reason?: string) =>
     post<AdminRiderDetail>(`/admin/riders/${riderId}/${decision}`, reason ? { reason } : {}),
   recordRiderPayout: (riderId: string, body: { reference: string; note?: string }) => post<AdminRiderDetail>(`/admin/riders/${riderId}/payouts`, body),
+  googleSettings: () => get<{ settings: GoogleSettings }>("/admin/google/settings"),
+  saveGoogleSettings: (isEnabled: boolean) => put<{ settings: GoogleSettings }>("/admin/google/settings", { isEnabled }),
+  googleConnections: (params: { status?: string; page?: number }) =>
+    send<{ connections: AdminGoogleConnection[]; counts: GoogleCounts }>({ method: "get", url: "/admin/google/connections", params }),
   team: () => get<Team>("/admin/admins"),
   addAdmin: (email: string, role: string) => post<Team>("/admin/admins", { email, role }),
   changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),

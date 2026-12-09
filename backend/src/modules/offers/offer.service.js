@@ -5,6 +5,7 @@ import { localDate } from '../../lib/khataAgeing.js';
 import { emitToStore } from '../notifications/merchantNotification.service.js';
 import { OFFER_COLUMNS } from './offerPricing.js';
 import { COUPON_COLUMNS, toPublicCoupon, couponsForCustomer } from '../benefits/benefits.service.js';
+import { storeIdForOldSlug } from '../stores/store.service.js';
 
 /**
  * Local offers and coupons — roadmap Phase C (expiry-based local offers,
@@ -321,12 +322,15 @@ export async function updateCoupon(store, couponId, input) {
 // ── Customer / public ───────────────────────────────────────────────────────
 
 async function publishedStoreBySlug(slug) {
-  const { data, error } = await supabaseAdmin
-    .from('stores')
-    .select('id, slug, name, city, timezone, latitude, longitude, is_active, is_published')
-    .eq('slug', slug)
-    .maybeSingle();
+  const columns = 'id, slug, name, city, timezone, latitude, longitude, is_active, is_published';
+  let { data, error } = await supabaseAdmin.from('stores').select(columns).eq('slug', slug).maybeSingle();
   fail(error, 'Could not load the store.');
+  if (!data) {
+    // An old link still leads to the shop (migration 0056).
+    const storeId = await storeIdForOldSlug(slug);
+    if (storeId) ({ data, error } = await supabaseAdmin.from('stores').select(columns).eq('id', storeId).maybeSingle());
+    fail(error, 'Could not load the store.');
+  }
   if (!data || !data.is_active || !data.is_published) throw notFound('Store');
   return data;
 }

@@ -258,3 +258,38 @@ export interface Dashboard {
     placedAt: string;
   }[];
 }
+
+// ── Google Maps (migration 0057) ─────────────────────────────────────────────
+
+export type GoogleStatus = 'not_started' | 'in_progress' | 'pending_verification' | 'verified' | 'disconnected';
+export type GooglePath = 'new_listing' | 'existing_listing';
+
+export interface GoogleConnection {
+  available: boolean;
+  status: GoogleStatus;
+  path: GooglePath | null;
+  mapsUrl: string | null;
+  storefrontLinked: boolean;
+  storefrontLinkOutdated: boolean;
+  statusChangedAt: string | null;
+  updatedAt: string | null;
+  storefrontUrl: string;
+  isPublished: boolean;
+  profileGaps: ('address' | 'location' | 'phone' | 'hours')[];
+  prefill: {
+    name: string;
+    category: string | null;
+    phone: string | null;
+    website: string;
+    address: { line1: string | null; line2: string | null; city: string | null; state: string | null; postalCode: string | null; country: string };
+    latitude: number | null;
+    longitude: number | null;
+  };
+}
+
+export interface GoogleUpdate {
+  path?: GooglePath | null;
+  status?: GoogleStatus;
+  mapsUrl?: string | null;
+  storefrontLinked?: boolean;
+}

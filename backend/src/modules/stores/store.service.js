@@ -60,8 +60,34 @@ export async function findActiveStoreBySlug(slug) {
     .maybeSingle();
 
   fail(error, 'Could not load the store.');
-  if (!data) throw notFound('Store');
-  return data;
+  if (data) return data;
+
+  // An old link (migration 0056) still opens the shop. The store comes back
+  // with its current slug, so clients can move the address bar to it.
+  const storeId = await storeIdForOldSlug(slug);
+  if (storeId) {
+    const { data: renamed, error: renamedError } = await supabaseAdmin
+      .from('stores')
+      .select(STORE_COLUMNS)
+      .eq('id', storeId)
+      .eq('is_active', true)
+      .eq('is_published', true)
+      .maybeSingle();
+    fail(renamedError, 'Could not load the store.');
+    if (renamed) return renamed;
+  }
+  throw notFound('Store');
+}
+
+/** The shop an old, replaced slug belonged to, or null. */
+export async function storeIdForOldSlug(slug) {
+  const { data, error } = await supabaseAdmin
+    .from('store_slug_history')
+    .select('store_id')
+    .eq('slug', slug)
+    .maybeSingle();
+  fail(error, 'Could not load the store.');
+  return data?.store_id ?? null;
 }
 
 async function isStoreSaved(storeId, customerId) {

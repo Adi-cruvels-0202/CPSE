@@ -102,10 +102,21 @@ function toColumns(input) {
 /** Store links fall back to "store" (MERCHANT_RULES S-4). */
 export const slugify = (name) => slugifyBase(name, 'store');
 
-async function slugExists(slug) {
+/**
+ * Taken by another shop now, or still leading to another shop through an old
+ * link (migration 0056). A shop may go back to one of its own old slugs.
+ */
+async function slugExists(slug, ownStoreId = null) {
   const { data, error } = await supabaseAdmin.from('stores').select('id').eq('slug', slug).maybeSingle();
   if (error) throw internal('Could not check the store link.');
-  return Boolean(data);
+  if (data) return true;
+  const { data: old, error: oldError } = await supabaseAdmin
+    .from('store_slug_history')
+    .select('store_id')
+    .eq('slug', slug)
+    .maybeSingle();
+  if (oldError) throw internal('Could not check the store link.');
+  return Boolean(old) && old.store_id !== ownStoreId;
 }
 
 const freeSlug = (base) => firstFreeSlug(base, slugExists);
@@ -205,7 +216,7 @@ export async function updateStore(store, input) {
     if (store.is_published) {
       throw conflict('The store link cannot change while the store is published. Unpublish it first.');
     }
-    if (await slugExists(patch.slug)) throw slugTaken(patch.slug);
+    if (await slugExists(patch.slug, store.id)) throw slugTaken(patch.slug);
   } else {
     delete patch.slug;
   }

@@ -3,7 +3,7 @@ import { conflict, internal, notFound, unprocessable, slugTaken, validationFaile
 import { resolveOpenState, localNow } from '../../lib/openingHours.js';
 import { storeImage, removeStoredImage } from '../../lib/imageUpload.js';
 import { slugify as slugifyBase, firstFreeSlug } from '../../lib/slug.js';
-import { holidaysFor, holidaysByStore } from '../stores/store.service.js';
+import { holidaysFor, holidaysByStore, storeIdForOldSlug } from '../stores/store.service.js';
 import { DAYS } from './merchantStore.schemas.js';
 import { templateForShopCategory } from '../../lib/industryTemplates.js';
 import { createCategory } from '../merchantCatalogue/category.service.js';
@@ -110,13 +110,14 @@ async function slugExists(slug, ownStoreId = null) {
   const { data, error } = await supabaseAdmin.from('stores').select('id').eq('slug', slug).maybeSingle();
   if (error) throw internal('Could not check the store link.');
   if (data) return true;
-  const { data: old, error: oldError } = await supabaseAdmin
-    .from('store_slug_history')
-    .select('store_id')
-    .eq('slug', slug)
-    .maybeSingle();
-  if (oldError) throw internal('Could not check the store link.');
-  return Boolean(old) && old.store_id !== ownStoreId;
+  // A slug another shop used before still leads there (migration 0056).
+  let oldOwner;
+  try {
+    oldOwner = await storeIdForOldSlug(slug);
+  } catch {
+    throw internal('Could not check the store link.');
+  }
+  return Boolean(oldOwner) && oldOwner !== ownStoreId;
 }
 
 const freeSlug = (base) => firstFreeSlug(base, slugExists);

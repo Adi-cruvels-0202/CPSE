@@ -128,6 +128,8 @@ const KNOWN_TABLES = [
   'delivery_assignments',
   'delivery_status_history',
   'delivery_webhook_events',
+  // Old shop links (migration 0056); the integration suite covers the triggers.
+  'store_slug_history',
 ];
 
 /**

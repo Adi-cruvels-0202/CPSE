@@ -93,6 +93,25 @@ describe('GET /api/v1/stores/:slug (3.1, 3.5)', () => {
     expect(res.body.error.code).toBe('NOT_FOUND');
   });
 
+  it('still 404s for an unknown slug before the old-links table exists (0056 not applied)', async () => {
+    seedStore();
+    db.failQueryOnTable = { table: 'store_slug_history', error: { code: 'PGRST205', message: 'Could not find the table' } };
+
+    const res = await api().get(url('/stores/no-such-store'));
+
+    expect(res.status).toBe(404);
+    expect(res.body.error.code).toBe('NOT_FOUND');
+  });
+
+  it('500s when the old-links lookup fails for another reason', async () => {
+    seedStore();
+    db.failQueryOnTable = { table: 'store_slug_history', error: { code: '57014', message: 'canceling statement' } };
+
+    const res = await api().get(url('/stores/no-such-store'));
+
+    expect(res.status).toBe(500);
+  });
+
   it('returns 404 for an inactive store, not 403', async () => {
     seedStore({ is_active: false });
 

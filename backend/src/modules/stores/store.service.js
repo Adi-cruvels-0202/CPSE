@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../lib/supabase.js';
+import { logger } from '../../lib/logger.js';
 import { notFound, upstreamFailure } from '../../lib/errors.js';
 import { resolveOpenState } from '../../lib/openingHours.js';
 import { pricePerKgPaise } from '../../lib/pricing.js';
@@ -79,13 +80,30 @@ export async function findActiveStoreBySlug(slug) {
   throw notFound('Store');
 }
 
-/** The shop an old, replaced slug belonged to, or null. */
+// Postgres "no such table" and PostgREST's "table not in the schema cache".
+const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
+let warnedMissingHistory = false;
+
+/**
+ * The shop an old, replaced slug belonged to, or null.
+ *
+ * Until migration 0056 is applied the history table does not exist: then no
+ * slug has a history, so answer null (and warn once) instead of failing every
+ * unknown link and every shop create or rename.
+ */
 export async function storeIdForOldSlug(slug) {
   const { data, error } = await supabaseAdmin
     .from('store_slug_history')
     .select('store_id')
     .eq('slug', slug)
     .maybeSingle();
+  if (error && MISSING_TABLE.has(error.code)) {
+    if (!warnedMissingHistory) {
+      warnedMissingHistory = true;
+      logger.warn('store_slug_history is missing; apply migration 0056 so old shop links keep working');
+    }
+    return null;
+  }
   fail(error, 'Could not load the store.');
   return data?.store_id ?? null;
 }

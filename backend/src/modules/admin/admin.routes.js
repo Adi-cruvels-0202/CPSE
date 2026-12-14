@@ -18,6 +18,7 @@ import { adminRewardsRouter } from '../rewards/rewards.routes.js';
 import { adminVouchersRouter } from '../vouchers/voucher.routes.js';
 import { adminDeliveryRouter, adminRidersRouter } from '../delivery/delivery.routes.js';
 import { adminCouponsRouter, adminReferralsRouter } from '../promotions/promotions.routes.js';
+import { adminGoogleRouter } from '../google/google.routes.js';
 
 /**
  * /admin — the platform admin portal: store verification (roadmap §4 P1),
@@ -286,3 +287,4 @@ adminRouter.use('/delivery', adminDeliveryRouter);
 adminRouter.use('/riders', adminRidersRouter);
 adminRouter.use('/coupons', adminCouponsRouter);
 adminRouter.use('/referrals', adminReferralsRouter);
+adminRouter.use('/google', adminGoogleRouter);

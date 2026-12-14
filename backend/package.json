@@ -20,7 +20,8 @@
     "db:seed": "node scripts/seed.js",
     "db:seed:sample-shops": "node scripts/seed-sample-shops.js",
     "db:maintenance": "node scripts/maintenance.js",
-    "admin": "node scripts/admin.js"
+    "admin": "node scripts/admin.js",
+    "check:partners": "node scripts/check-partners.js"
   },
   "dependencies": {
     "@google/genai": "^2.29.1",

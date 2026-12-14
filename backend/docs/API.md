@@ -116,7 +116,8 @@ anonymous and a boolean when signed in.
 | 404 | `NOT_FOUND` | The resource does not exist **or belongs to someone else** |
 | 404 | `ROUTE_NOT_FOUND` | No such endpoint |
 | 409 | `CONFLICT` | An illegal state change — cancelling a delivered order, settling a settled payment, publishing a published store |
-| 409 | `SLUG_TAKEN` | A store link already used by another store. `details.slug` |
+| 409 | `SLUG_TAKEN` | A store link already used by another store, or an old link that still leads to another store (migration 0056). `details.slug` |
+| 409 | `GOOGLE_MAPS_OFF` | A Google Maps change while an admin has the feature switched off |
 | 409 | `CATEGORY_NAME_TAKEN` | The store already has a category with that name, ignoring case. `details.name` |
 | 409 | `SKU_TAKEN` | The store already uses that SKU, ignoring case. `details.sku` when known |
 | 409 | `INSUFFICIENT_COINS` | A manual coin debit larger than the wallet's usable coins |
@@ -221,7 +222,7 @@ All five accept an optional bearer token and personalise when one is present.
 | | |
 |---|---|
 | `GET /stores` | **public.** The shop directory: every active, published store, newest first, each in the same shape as `GET /stores/:slug` (with `isSaved: null`). `q` matches the name or city; paged with `page` / `limit` (max 50). |
-| `GET /stores/:slug` | **public.** The store page: contact, location, `hours` (with `isOpen` and `opensAt`, computed in the store's own timezone), `fulfilment` (`minOrderPaise`, `deliveryFeePaise`, and `freeDeliveryThresholdPaise` — delivery is free once the subtotal reaches it; `null` = never), `isSaved`. |
+| `GET /stores/:slug` | **public.** The store page: contact, location, `hours` (with `isOpen` and `opensAt`, computed in the store's own timezone), `fulfilment` (`minOrderPaise`, `deliveryFeePaise`, and `freeDeliveryThresholdPaise` — delivery is free once the subtotal reaches it; `null` = never), `isSaved`. **Old links:** a slug the shop used before (migration 0056) still finds it, here and on every `/stores/:slug/…` route; the response carries the current `slug`, so a client that sees a different one should replace the address. |
 | `GET /stores/:slug/categories` | **public.** Active categories, in sort order. |
 | `GET /stores/:slug/products` | **public.** `?categoryId=&page=&limit=&availableOnly=`. Sold-out and withdrawn products are **listed**, with `isPurchasable: false`. `stock` is what can still be ordered across the product's variants — on hand minus what open orders hold — and `null` means not counted. `pricePaise` is the cheapest variant's. `taxPercent` is added on top at checkout: show "+ GST" when it is above 0. |
 | `GET /stores/:slug/products/:productId` | **public.** Full detail: images and `variants` (each with its own `pricePaise`, `mrpPaise` and available `stock`). A product sold without options returns `variants: []` — it has one hidden Default variant, which the cart fills in. Once a merchant adds options to such a product, its Default is listed with them so it can still be chosen. A product id from another store is **404**. |
@@ -1483,3 +1484,25 @@ gives both bonus coins once, with the usual pending window.
 | `PATCH /admin/coupons/:couponId` | Bearer, admin (`rewards.configure`). Any of the fields after `discountType` (not the code or type). Logged with from/to. |
 | `GET /admin/referrals` | Bearer, admin (`rewards.view`). `?status=pending\|rewarded\|rejected`. Paged. `{ referrals: [{ id, code, status, referrer, referee: { id, name, email, phone }, referrerCoins, refereeCoins, rejectedReason, createdAt, rewardedAt }] }`. |
 | `POST /admin/referrals/:referralId/reject` | Bearer, admin (`rewards.adjust`). `{ reason }`. Pending only (a rewarded one is undone with a wallet adjustment). Logged. |
+
+### Google Maps for shops (migration 0057)
+
+Phase 1 is a guided flow: the merchant creates or claims their Business
+Profile on Google themselves, using details prefilled from the shop, and
+points its website at the shop's permanent link (`PUBLIC_APP_URL/store/<slug>`).
+CPSE records how far they got. Nothing calls Google, and the status is the
+merchant's own report. Every change is logged by trigger in
+`google_connection_events`. Off until an admin switches it on.
+
+`status`: `not_started` → `in_progress` → `pending_verification` →
+`verified`, or `disconnected`. `path`: `new_listing` (the shop was not on
+Google Maps) or `existing_listing`.
+
+| | |
+|---|---|
+| `GET /merchant/stores/:storeId/google` | Bearer, merchant, own store. `{ google: { available, status, path, mapsUrl, storefrontLinked, storefrontLinkOutdated, statusChangedAt, updatedAt, storefrontUrl, isPublished, profileGaps: [address\|location\|phone\|hours], prefill: { name, category, phone, website, address, latitude, longitude, openingHours } } }`. `available: false` while the feature is off. `storefrontLinkOutdated` is true when the merchant confirmed a link and the shop's slug changed since. |
+| `PUT /merchant/stores/:storeId/google` | Bearer, merchant, own store. Any of `{ path?: new_listing\|existing_listing\|null, status?, mapsUrl?: string\|null, storefrontLinked?: boolean }` → the same shape as GET. `mapsUrl` must be a Google Maps link (`https://maps.app.goo.gl/…`, `https://g.page/…`, `https://www.google.com/maps/…`, `https://maps.google.com/…`). A status past `not_started` needs a `path`; `verified` needs a `mapsUrl` (**422**). `not_started` clears everything. Feature off: **409 `GOOGLE_MAPS_OFF`**. |
+| `GET /merchant/stores/:storeId/google/history` | Bearer, merchant, own store. Paged (max 50), newest first. `{ events: [{ id, at, fromStatus, toStatus, path, mapsUrl, storefrontLinked, by: merchant\|admin\|system }] }`. |
+| `GET /admin/google/settings` | Bearer, admin (`google.view`). `{ settings: { isEnabled } }`. |
+| `PUT /admin/google/settings` | Bearer, admin (`google.manage`). `{ isEnabled }` → `{ settings }`. Logged. |
+| `GET /admin/google/connections` | Bearer, admin (`google.view`). `?status=in_progress\|pending_verification\|verified\|disconnected\|stalled`. Paged, oldest change first. Shops that have started only. `{ connections: [{ store: { id, name, slug, city, isPublished }, status, path, mapsUrl, storefrontLinked, storefrontLinkOutdated, statusChangedAt, updatedAt, stalled }], counts: { in_progress, pending_verification, verified, disconnected, stalled } }`. `stalled`: in progress or waiting for Google with no change for 14 days. |

@@ -72,6 +72,13 @@ function StorePage() {
   useEffect(() => {
     if (store?.id) track({ eventType: "store_view", storeId: store.id });
   }, [store?.id]);
+  // An old link (the shop has since changed its address) opens the shop; move the
+  // address bar to the shop's current link so shares and bookmarks use it.
+  useEffect(() => {
+    if (store?.slug && store.slug.toLowerCase() !== slug.toLowerCase()) {
+      navigate({ to: "/store/$slug", params: { slug: store.slug }, search: (prev) => prev, replace: true });
+    }
+  }, [store?.slug, slug, navigate]);
 
   if (storeQuery.isLoading) return <StoreSkeleton />;
   if (storeQuery.error || !store) {

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from '@/merchant/router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { storeApi } from '../../api/endpoints';
+import { googleApi, googleQueryKey, storeApi } from '../../api/endpoints';
 import { v2Path } from '@/lib/v2Path';
 import { ApiError, errorMessage } from '../../api/client';
 import type { Day, OpeningHours, OpeningWindow, Store } from '../../api/types';
@@ -11,6 +11,7 @@ import { useToast } from '../../hooks/useToast';
 import { paiseToRupees, rupeesToPaise } from '../../lib/money';
 import { Spinner } from '../../components/common/ui';
 import { IconTrash, IconPlus, IconExternalLink } from '../../components/icons/Icons';
+import GoogleMapsTab from './GoogleMapsTab';
 
 const TABS = [
   { id: 'setup', label: 'Store details' },
@@ -19,6 +20,7 @@ const TABS = [
   { id: 'delivery', label: 'Pickup & delivery' },
   { id: 'payments', label: 'Payments' },
   { id: 'branding', label: 'Logo & cover' },
+  { id: 'google', label: 'Google Maps' },
 ] as const;
 
 const CATEGORIES = [
@@ -94,13 +96,51 @@ export default function StoreSetupPage({ isNewStore = false }: { isNewStore?: bo
       </div>
 
       <div style={{ marginTop: 'var(--space-6)' }}>
+        {activeTab === 'setup' && <GooglePrompt store={store} />}
         {activeTab === 'setup' && <DetailsTab store={store} />}
         {activeTab === 'hours' && <HoursTab store={store} />}
         {activeTab === 'holidays' && <HolidaysTab store={store} />}
         {activeTab === 'delivery' && <DeliveryTab store={store} />}
         {activeTab === 'payments' && <PaymentsTab store={store} />}
         {activeTab === 'branding' && <BrandingTab store={store} />}
+        {activeTab === 'google' && <GoogleMapsTab store={store} />}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The optional step after basic setup (spec §2.3): suggest connecting to
+ * Google Maps until the merchant starts it or says not now.
+ */
+function GooglePrompt({ store }: { store: Store }) {
+  const dismissKey = `cpse.googlePrompt.dismissed.${store.id}`;
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return window.localStorage.getItem(dismissKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const { data } = useQuery({ queryKey: googleQueryKey(store.id), queryFn: () => googleApi.get(store.id), enabled: !dismissed });
+  if (dismissed || !data?.google.available || data.google.status !== 'not_started') return null;
+
+  const dismiss = () => {
+    try {
+      window.localStorage.setItem(dismissKey, '1');
+    } catch {
+      // Private mode: it comes back next visit, which is fine.
+    }
+    setDismissed(true);
+  };
+
+  return (
+    <div className="alert-strip alert-strip-info" role="status" style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap', marginBottom: 'var(--space-4)' }}>
+      <span style={{ flex: 1, minWidth: 200 }}>
+        <strong>Connect your shop to Google Maps.</strong> Make your shop easy to find on Google and send customers to your online store.
+      </span>
+      <Link to="/store/google" className="btn btn-primary btn-sm">Set it up</Link>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={dismiss}>Not now</button>
     </div>
   );
 }

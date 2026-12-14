@@ -1,4 +1,5 @@
 import { supabaseAdmin } from '../../lib/supabase.js';
+import { logger } from '../../lib/logger.js';
 import { notFound, upstreamFailure } from '../../lib/errors.js';
 import { resolveOpenState } from '../../lib/openingHours.js';
 import { pricePerKgPaise } from '../../lib/pricing.js';
@@ -60,8 +61,51 @@ export async function findActiveStoreBySlug(slug) {
     .maybeSingle();
 
   fail(error, 'Could not load the store.');
-  if (!data) throw notFound('Store');
-  return data;
+  if (data) return data;
+
+  // An old link (migration 0056) still opens the shop. The store comes back
+  // with its current slug, so clients can move the address bar to it.
+  const storeId = await storeIdForOldSlug(slug);
+  if (storeId) {
+    const { data: renamed, error: renamedError } = await supabaseAdmin
+      .from('stores')
+      .select(STORE_COLUMNS)
+      .eq('id', storeId)
+      .eq('is_active', true)
+      .eq('is_published', true)
+      .maybeSingle();
+    fail(renamedError, 'Could not load the store.');
+    if (renamed) return renamed;
+  }
+  throw notFound('Store');
+}
+
+// Postgres "no such table" and PostgREST's "table not in the schema cache".
+const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
+let warnedMissingHistory = false;
+
+/**
+ * The shop an old, replaced slug belonged to, or null.
+ *
+ * Until migration 0056 is applied the history table does not exist: then no
+ * slug has a history, so answer null (and warn once) instead of failing every
+ * unknown link and every shop create or rename.
+ */
+export async function storeIdForOldSlug(slug) {
+  const { data, error } = await supabaseAdmin
+    .from('store_slug_history')
+    .select('store_id')
+    .eq('slug', slug)
+    .maybeSingle();
+  if (error && MISSING_TABLE.has(error.code)) {
+    if (!warnedMissingHistory) {
+      warnedMissingHistory = true;
+      logger.warn('store_slug_history is missing; apply migration 0056 so old shop links keep working');
+    }
+    return null;
+  }
+  fail(error, 'Could not load the store.');
+  return data?.store_id ?? null;
 }
 
 async function isStoreSaved(storeId, customerId) {

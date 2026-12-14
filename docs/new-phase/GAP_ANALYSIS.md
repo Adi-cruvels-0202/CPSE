@@ -16,7 +16,7 @@ Most of the delivery and rewards work is already on `main`:
 
 The remaining work splits into three groups:
 
-1. **Google Maps merchant integration (§2): not started.** This is the main new build. See §3 below.
+1. **Google Maps merchant integration (§2): Phase 1 built** on `feature/google-maps-phase1` (migrations `0056`, `0057`; see §3.6). Phases 2 and 3 wait on Google access. See §3 below.
 2. **Items from the earlier plan that are still open:** campaigns with budgets, proof-of-delivery photos, rider incentives, reports, reconciliation and analytics. See §4.
 3. **Go-live dependencies:** a real payment gateway, partner access, and migrating the live database. See §5.
 
@@ -54,16 +54,16 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 
 | Spec item | Status | Gap |
 |---|---|---|
-| Permanent storefront URL `/store/<slug>` | ⚠️ | Page exists in V1 and V2, but **merchants can change the slug** (`merchantStore.schemas.js:87`), which breaks old links, including any saved on Google |
+| Permanent storefront URL `/store/<slug>` | ✅ | Phase 1: old slugs are kept in `store_slug_history` (`0056`), still open the shop, and can't be taken by another shop; V2 moves the address bar to the current slug |
 | Storefront content (name, logo, address, hours, catalogue, availability, prices, delivery/pickup, ordering) | ✅ | Existing shop page |
 | Storefront: payment options and support details | ⚠️ | Check that both are visible on the shop page |
-| "Connect your shop to Google Maps" onboarding step | ❌ | |
-| Option A (not listed) and Option B (already listed) flows | ❌ | |
-| Merchant dashboard Google section | ❌ | |
+| "Connect your shop to Google Maps" onboarding step | ✅ | Phase 1: prompt on V2 store settings, guided checklist |
+| Option A (not listed) and Option B (already listed) flows | ✅ | Phase 1: guided, merchant-reported; no Google API calls |
+| Merchant dashboard Google section | ✅ | V2 *Store → Google Maps* tab |
 | OAuth, encrypted token storage, refresh, disconnect/revoke | ❌ | No OAuth code or encryption helper exists |
 | Verification and sync tracking, sync jobs, errors | ❌ | |
 | Reviews, replies, photos, posts, performance | ❌ | Phase 3, and only if Google grants access |
-| Admin: connected, waiting, unverified, sync failures, quota, kill switch | ❌ | |
+| Admin: connected, waiting, unverified, sync failures, quota, kill switch | ⚠️ | Phase 1: status list, counts, stalled filter and on/off switch (V2 *Admin → Google Maps*); sync failures and quota are Phase 2 |
 
 ### §3 Rewards, coins and Hubble
 
@@ -164,6 +164,16 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 
 New merchant without a listing; merchant with a listing; listing owned by another account; incorrect or duplicate listing; OAuth denied; token expired; verification still pending; disconnect stops sync; storefront slug changed (old link still works); attempt to change a listing without authorisation is refused.
 
+### 3.6 What Phase 1 built (`feature/google-maps-phase1`)
+
+- **`0056_storefront_slug_history.sql`:** `store_slug_history` plus two triggers. One records the old slug when a shop renames; the other refuses a slug that another shop used before. The public lookups (`findActiveStoreBySlug`, `publishedStoreBySlug`) fall back to it and return the shop with its current slug.
+- **`0057_google_business.sql`:** `google_business_settings` (off by default), `google_business_connections` (statuses `not_started`, `in_progress`, `pending_verification`, `verified`, `disconnected`; `verified` needs a Maps link), and the append-only `google_connection_events`, written by a trigger. The Phase 2 columns (`google_location_id`, `last_synced_at`, `last_error`) and the `linked` and `error` statuses were left out until Phase 2 needs them.
+- **API:** `GET/PUT /merchant/stores/:storeId/google`, `GET /merchant/stores/:storeId/google/history`, `GET/PUT /admin/google/settings`, `GET /admin/google/connections`. Maps links must be on Google's own hosts.
+- **Permissions:** `google.view` (operations, support) and `google.manage` (operations); super admin has both.
+- **V2:** a merchant *Store → Google Maps* tab and a setup prompt; an admin *Google Maps* page; customer store pages opened by an old slug switch to the current one.
+- **Tests:** `backend/tests/integration/google.test.js`.
+- **Decision 2 (§7):** resolved as redirect history; the slug stays editable while the shop is unpublished.
+
 ---
 
 ## 4. Other remaining work
@@ -215,8 +225,8 @@ The full `vitest run` with default parallelism is killed by the OS (exit 137, ou
 
 ## 7. Decisions needed
 
-1. **Google Phase 1 now?** It needs no Google approval and fixes the slug problem. Recommended.
-2. **Slug changes:** keep a redirect history (recommended), or lock the slug once a Google listing is linked?
+1. ~~**Google Phase 1 now?**~~ Built (§3.6).
+2. ~~**Slug changes:**~~ Redirect history (§3.6).
 3. **Campaigns:** who can fund them (platform only, or merchants too) and the budget units (coins, rupees or both)?
 4. **Vouchers with cash:** keep vouchers coins-only until a real gateway exists?
 5. **Next priority among the remaining items in §4.**

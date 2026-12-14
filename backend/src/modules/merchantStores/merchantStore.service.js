@@ -3,7 +3,7 @@ import { conflict, internal, notFound, unprocessable, slugTaken, validationFaile
 import { resolveOpenState, localNow } from '../../lib/openingHours.js';
 import { storeImage, removeStoredImage } from '../../lib/imageUpload.js';
 import { slugify as slugifyBase, firstFreeSlug } from '../../lib/slug.js';
-import { holidaysFor, holidaysByStore } from '../stores/store.service.js';
+import { holidaysFor, holidaysByStore, storeIdForOldSlug } from '../stores/store.service.js';
 import { DAYS } from './merchantStore.schemas.js';
 import { templateForShopCategory } from '../../lib/industryTemplates.js';
 import { createCategory } from '../merchantCatalogue/category.service.js';
@@ -102,10 +102,22 @@ function toColumns(input) {
 /** Store links fall back to "store" (MERCHANT_RULES S-4). */
 export const slugify = (name) => slugifyBase(name, 'store');
 
-async function slugExists(slug) {
+/**
+ * Taken by another shop now, or still leading to another shop through an old
+ * link (migration 0056). A shop may go back to one of its own old slugs.
+ */
+async function slugExists(slug, ownStoreId = null) {
   const { data, error } = await supabaseAdmin.from('stores').select('id').eq('slug', slug).maybeSingle();
   if (error) throw internal('Could not check the store link.');
-  return Boolean(data);
+  if (data) return true;
+  // A slug another shop used before still leads there (migration 0056).
+  let oldOwner;
+  try {
+    oldOwner = await storeIdForOldSlug(slug);
+  } catch {
+    throw internal('Could not check the store link.');
+  }
+  return Boolean(oldOwner) && oldOwner !== ownStoreId;
 }
 
 const freeSlug = (base) => firstFreeSlug(base, slugExists);
@@ -205,7 +217,7 @@ export async function updateStore(store, input) {
     if (store.is_published) {
       throw conflict('The store link cannot change while the store is published. Unpublish it first.');
     }
-    if (await slugExists(patch.slug)) throw slugTaken(patch.slug);
+    if (await slugExists(patch.slug, store.id)) throw slugTaken(patch.slug);
   } else {
     delete patch.slug;
   }

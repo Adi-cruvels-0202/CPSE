@@ -24,6 +24,7 @@ import { merchantDeliveryRouter } from '../delivery/delivery.routes.js';
 import * as controller from './merchant.controller.js';
 import { loginSchema } from '../auth/auth.schemas.js';
 import { registerMerchantSchema, updateMerchantSchema } from './merchant.schemas.js';
+import { merchantGoogleRouter } from '../google/google.routes.js';
 
 /**
  * Everything under /merchant (MERGE_MAPPING D-11). Refresh, logout and
@@ -68,6 +69,7 @@ merchantRouter.use('/whatsapp', merchantWhatsappRouter);
 merchantRouter.use('/stores', merchantStoreRouter);
 merchantRouter.use('/stores', merchantRewardsRouter);
 merchantRouter.use('/stores', merchantDeliveryRouter);
+merchantRouter.use('/stores', merchantGoogleRouter);
 merchantRouter.use('/stores', catalogueRouter);
 merchantRouter.use('/stores', inventoryRouter);
 merchantRouter.use('/stores', merchantOrderRouter);

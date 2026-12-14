@@ -1,5 +1,7 @@
 import { api } from './client';
 import type {
+  GoogleConnection,
+  GoogleUpdate,
   Merchant,
   StoreSummary,
   Store,
@@ -60,6 +62,14 @@ export const storeApi = {
   addHoliday: (storeId: string, body: { date: string; reason?: string }) =>
     api.post<{ holiday: Holiday }>(`${store(storeId)}/holidays`, body),
   removeHoliday: (storeId: string, holidayId: string) => api.delete<void>(`${store(storeId)}/holidays/${holidayId}`),
+};
+
+/** One cache entry per shop, shared by the Google Maps tab and the setup prompt. */
+export const googleQueryKey = (storeId: string) => ['google', storeId] as const;
+
+export const googleApi = {
+  get: (storeId: string) => api.get<{ google: GoogleConnection }>(`${store(storeId)}/google`),
+  update: (storeId: string, body: GoogleUpdate) => api.put<{ google: GoogleConnection }>(`${store(storeId)}/google`, body),
 };
 
 export const categoryApi = {

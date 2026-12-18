@@ -1,4 +1,5 @@
 import { api } from './client';
+import type { CoinCampaign } from '../components/rewards/CoinCampaigns';
 import type { Product, Order } from './types';
 
 /**
@@ -402,6 +403,13 @@ export const deliveryApi = {
 export const storeCoinsApi = {
   get: (storeId: string) => api.get<StoreCoins>(`${store(storeId)}/rewards`),
   save: (storeId: string, body: { acceptsCoins: boolean }) => api.put<StoreCoins>(`${store(storeId)}/rewards`, body),
+};
+
+/** The shop's own coin campaigns (paid by the shop). */
+export const coinCampaignApi = {
+  list: (storeId: string) => api.get<{ campaigns: CoinCampaign[]; ready: boolean }>(`${store(storeId)}/campaigns`),
+  create: (storeId: string, body: Record<string, unknown>) => api.post<{ campaign: CoinCampaign }>(`${store(storeId)}/campaigns`, body),
+  update: (storeId: string, id: string, body: Record<string, unknown>) => api.patch<{ campaign: CoinCampaign }>(`${store(storeId)}/campaigns/${id}`, body),
 };
 
 export const loyaltyApi = {

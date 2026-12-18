@@ -339,19 +339,37 @@ export function AssistantPanel({
   );
 }
 
+interface StoreCoinCampaign { id: string; name: string; kind: "multiplier" | "bonus"; multiplier: number | null; bonusCoins: number | null; minOrderPaise: number; endsAt: string }
+
 export function OffersStrip({ slug }: { slug: string }) {
   const query = useQuery({
     queryKey: ["store-offers", slug],
     queryFn: cpse<{ offers: any[]; coupons: any[] }>(() => endpoints.stores.offers(slug)),
   });
+  const campaignQuery = useQuery({
+    queryKey: ["store-coin-campaigns", slug],
+    queryFn: cpse<{ campaigns: StoreCoinCampaign[] }>(() => endpoints.stores.campaigns(slug)),
+  });
   const offers = query.data?.offers ?? [];
   const coupons = query.data?.coupons ?? [];
-  if (offers.length === 0 && coupons.length === 0) return null;
+  const campaigns = campaignQuery.data?.campaigns ?? [];
+  if (offers.length === 0 && coupons.length === 0 && campaigns.length === 0) return null;
 
   return (
     <section aria-labelledby="offers-title" className="mb-6">
       <h2 id="offers-title" className="mb-3 text-lg font-bold">Offers here</h2>
       <ul className="no-scrollbar -mx-1 flex gap-3 overflow-x-auto px-1 pb-1">
+        {campaigns.map((c) => (
+          <li key={c.id} className="w-64 shrink-0 rounded-2xl border border-dashed border-primary-strong/50 bg-primary-soft/60 p-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-primary-strong">CPSE coins</p>
+            <p className="font-bold">{c.kind === "multiplier" ? `${c.multiplier}× coins` : `+${c.bonusCoins} bonus coins`}</p>
+            <p className="text-sm text-muted-foreground">{c.name}</p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {c.minOrderPaise ? `On orders of ${formatPaise(c.minOrderPaise)}+. ` : ""}
+              Until {formatWhen(c.endsAt)}, while the campaign lasts. Coins arrive when the order is complete.
+            </p>
+          </li>
+        ))}
         {offers.map((offer: any) => (
           <li key={offer.id} className="w-64 shrink-0 rounded-2xl border border-dashed border-primary-strong/50 bg-primary-soft/60 p-4">
             <p className="font-bold">{offer.title}</p>

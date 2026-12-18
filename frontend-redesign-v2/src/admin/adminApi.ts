@@ -105,6 +105,17 @@ async function send<T>(req: Req, retried = false): Promise<{ data: T; meta?: Met
 }
 
 const get = async <T>(url: string, params?: Record<string, unknown>) => (await send<T>({ method: "get", url, params })).data;
+
+/** A file download (CSV): same session and refresh as JSON calls. */
+async function download(url: string, params: Record<string, unknown>, retried = false): Promise<{ blob: Blob; filename: string | null; truncated: boolean }> {
+  const res = await raw({ method: "get", url, params });
+  if (!res.ok) {
+    if (res.status === 401 && readAdminSession() && !retried && (await refresh())) return download(url, params, true);
+    throw await toError(res);
+  }
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  return { blob: await res.blob(), filename: /filename="([^"]+)"/.exec(disposition)?.[1] ?? null, truncated: res.headers.get("X-Report-Truncated") === "true" };
+}
 const post = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: "post", url, body })).data;
 const put = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: "put", url, body })).data;
 const patch = async <T>(url: string, body: unknown = {}) => (await send<T>({ method: "patch", url, body })).data;
@@ -199,6 +210,26 @@ export interface RiderIncentive {
   startTime: string | null; endTime: string | null; targetDeliveries: number | null;
   zone: { id: string; name: string | null } | null; startsOn: string; endsOn: string | null; isActive: boolean; updatedAt: string;
 }
+/** Delivery reports (spec §1.8). Money in paise, each kind in its own field. */
+export interface ReportFigures {
+  total: number; delivered: number; failed: number; cancelled: number; open: number; successRate: number | null;
+  avgMinutesToDoor: number | null; avgMinutesPickupToDoor: number | null;
+  // Present only with the delivery.reports permission (includesMoney).
+  customerFeePaise?: number; partnerCostPaise?: number; partnerCostAtRiskPaise?: number; riderPayPaise?: number; riderAdjustmentsPaise?: number | null;
+}
+export interface DeliveryReport {
+  range: { from: string; to: string }; filters: { provider: string | null; zoneId: string | null }; truncated: boolean; includesMoney: boolean;
+  totals: ReportFigures;
+  byProvider: (ReportFigures & { provider: string | null; label: string })[];
+  byZone: (ReportFigures & { zoneId: string | null; name: string })[];
+  byDay: (ReportFigures & { date: string })[];
+  failures: {
+    reasons: { status: string; reason: string; count: number }[];
+    stoppedBy: { source: string; label: string; failed: number; cancelled: number }[];
+    latest: { id: string; status: string; at: string; storeName: string | null; orderNumber: string | null; provider: string | null; providerLabel: string | null; reason: string; stoppedBy: string | null }[];
+  };
+}
+export type ReportQuery = { from: string; to: string; provider?: string; zoneId?: string };
 export interface DeliveryProvider { code: string; name: string; isEnabled: boolean; priority: number; maxCostPaise: number | null; maxEtaMinutes: number | null }
 export interface DeliveryZone { id: string; name: string; city: string | null; centreLat: number; centreLng: number; radiusKm: number; isActive: boolean }
 export interface AdminDelivery {
@@ -303,6 +334,8 @@ export const adminApi = {
   updateDeliveryProvider: (code: string, body: Partial<Omit<DeliveryProvider, 'code' | 'name'>>) => patch<{ provider: DeliveryProvider }>("/admin/delivery/providers", { code, ...body }),
   deliveryZones: () => get<{ zones: DeliveryZone[] }>("/admin/delivery/zones"),
   createDeliveryZone: (body: Omit<DeliveryZone, 'id'>) => post<{ zone: DeliveryZone }>("/admin/delivery/zones", body),
+  deliveryReport: (q: ReportQuery) => get<{ report: DeliveryReport }>("/admin/delivery/reports", q),
+  exportDeliveryReport: (q: ReportQuery) => download("/admin/delivery/reports/export", q),
   riderIncentives: () => get<{ rules: RiderIncentive[]; available: boolean }>("/admin/delivery/incentives"),
   createRiderIncentive: (body: Record<string, unknown>) => post<{ rule: RiderIncentive }>("/admin/delivery/incentives", body),
   updateRiderIncentive: (ruleId: string, body: Record<string, unknown>) => patch<{ rule: RiderIncentive }>(`/admin/delivery/incentives/${ruleId}`, body),

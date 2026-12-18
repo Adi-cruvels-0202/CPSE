@@ -6,7 +6,7 @@ import { formatPaise } from '@/merchant/lib/money';
 import { EmptyState, ErrorState, Modal, PageHeader, Pagination, Spinner, SubTabs, formatDateTime } from '@/merchant/components/common/ui';
 import { IconTag, IconUser } from '@/merchant/components/icons/Icons';
 import { ProofPhoto } from '@/components/cpse/ProofPhoto';
-import { adminApi, type AdminRider, type DeliveryProvider, type DeliverySettings, type DeliveryZone, type RiderIncentive } from './adminApi';
+import { adminApi, type AdminRider, type DeliveryProvider, type DeliverySettings, type DeliveryZone, type ReportFigures, type ReportQuery, type RiderIncentive } from './adminApi';
 
 /**
  * Admin → Delivery and Admin → Riders (migration 0054). Operations watch and
@@ -31,12 +31,14 @@ const toPaise = (value: string) => (value.trim() === '' ? null : Math.round(Numb
 // ── Delivery ────────────────────────────────────────────────────────────────
 
 export function DeliveryPage({ can }: { can: Can }) {
-  const [tab, setTab] = useState<'deliveries' | 'settings'>('deliveries');
+  const [tab, setTab] = useState<'deliveries' | 'reports' | 'settings'>('deliveries');
   return (
     <div>
       <PageHeader title="Delivery" subtitle="CPSE riders first, partners (Rapido, Uber Direct) when no rider is free." />
-      <SubTabs value={tab} onChange={setTab} options={[{ value: 'deliveries', label: 'Deliveries' }, { value: 'settings', label: 'Rules, partners & zones' }]} />
-      {tab === 'deliveries' ? <Deliveries can={can} /> : <DeliverySettingsPanel can={can} />}
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'deliveries', label: 'Deliveries' }, { value: 'reports', label: 'Reports' }, { value: 'settings', label: 'Rules, partners & zones' }]} />
+      {tab === 'deliveries' && <Deliveries can={can} />}
+      {tab === 'reports' && <DeliveryReports can={can} />}
+      {tab === 'settings' && <DeliverySettingsPanel can={can} />}
     </div>
   );
 }
@@ -93,6 +95,167 @@ function Deliveries({ can }: { can: Can }) {
         </div>
       )}
       <Pagination meta={list.data?.meta} onPage={setPage} />
+      {open && <DeliveryModal id={open} can={can} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}
+
+// ── Reports (spec §1.8) ─────────────────────────────────────────────────────
+
+const indiaDay = (offsetDays = 0) => new Date(Date.now() + 330 * 60_000 + offsetDays * 86_400_000).toISOString().slice(0, 10);
+const pct = (v: number | null) => (v == null ? '—' : `${v}%`);
+const mins = (v: number | null) => (v == null ? '—' : `${v} min`);
+
+const money = (v: number | undefined) => formatPaise(v ?? 0);
+
+function FiguresRow({ name, f, showMoney }: { name: string; f: ReportFigures; showMoney: boolean }) {
+  return (
+    <tr>
+      <td>{name}</td>
+      <td className="numeric">{f.total}</td>
+      <td className="numeric">{f.delivered}</td>
+      <td className="numeric">{f.failed}</td>
+      <td className="numeric">{f.cancelled}</td>
+      <td className="numeric">{pct(f.successRate)}</td>
+      <td className="numeric">{mins(f.avgMinutesToDoor)}</td>
+      {showMoney && (
+        <>
+          <td className="numeric">{money(f.customerFeePaise)}</td>
+          <td className="numeric">{money(f.partnerCostPaise)}</td>
+          <td className="numeric">{money(f.partnerCostAtRiskPaise)}</td>
+          <td className="numeric">{money(f.riderPayPaise)}</td>
+        </>
+      )}
+    </tr>
+  );
+}
+
+function FiguresTable({ caption, first, rows, showMoney }: { caption: string; first: string; rows: { key: string; name: string; f: ReportFigures }[]; showMoney: boolean }) {
+  return (
+    <section className="card stack">
+      <h2 className="admin-section-title">{caption}</h2>
+      {rows.length === 0 ? <p className="tiny">No deliveries.</p> : (
+        <div className="table-container table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{first}</th><th>Asked</th><th>Delivered</th><th>Failed</th><th>Cancelled</th><th>Success</th><th>Avg to door</th>
+                {showMoney && <><th>Customers paid</th><th>Partner cost</th><th>Partner cost at risk</th><th>Rider pay</th></>}
+              </tr>
+            </thead>
+            <tbody>{rows.map((r) => <FiguresRow key={r.key} name={r.name} f={r.f} showMoney={showMoney} />)}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Admin → Delivery → Reports: by partner, area and day, why deliveries failed, and a CSV. */
+function DeliveryReports({ can }: { can: Can }) {
+  const { showToast } = useToast();
+  const zones = useQuery({ queryKey: ['admin-delivery-zones'], queryFn: () => adminApi.deliveryZones() });
+  const [draft, setDraft] = useState<ReportQuery>({ from: indiaDay(-6), to: indiaDay(0), provider: '', zoneId: '' });
+  const [query, setQuery] = useState<ReportQuery>(draft);
+  const [open, setOpen] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const clean = (q: ReportQuery): ReportQuery => ({ from: q.from, to: q.to, ...(q.provider ? { provider: q.provider } : {}), ...(q.zoneId ? { zoneId: q.zoneId } : {}) });
+  const report = useQuery({ queryKey: ['admin-delivery-report', clean(query)], queryFn: () => adminApi.deliveryReport(clean(query)) });
+  const set = (key: keyof ReportQuery) => (e: { target: { value: string } }) => setDraft({ ...draft, [key]: e.target.value });
+  const exportCsv = async () => {
+    setDownloading(true);
+    try {
+      const { blob, filename, truncated } = await adminApi.exportDeliveryReport(clean(query));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename ?? 'cpse-deliveries.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(truncated ? 'Downloaded the first 20,000 deliveries. Choose fewer days for the rest.' : 'Report downloaded.', truncated ? 'error' : 'success');
+    } catch (e) {
+      showToast(errorMessage(e), 'error');
+    } finally {
+      setDownloading(false);
+    }
+  };
+  const r = report.data?.report;
+
+  return (
+    <div className="stack">
+      <form className="card filters-bar" onSubmit={(e: FormEvent) => { e.preventDefault(); setQuery(draft); }}>
+        <div className="input-wrapper"><label className="input-label" htmlFor="rp-from">From</label><input id="rp-from" className="input-field" type="date" value={draft.from} max={draft.to} onChange={set('from')} required /></div>
+        <div className="input-wrapper"><label className="input-label" htmlFor="rp-to">To</label><input id="rp-to" className="input-field" type="date" value={draft.to} min={draft.from} onChange={set('to')} required /></div>
+        <div className="input-wrapper">
+          <label className="input-label" htmlFor="rp-provider">Partner</label>
+          <select id="rp-provider" className="input-field" value={draft.provider} onChange={set('provider')}>
+            <option value="">All</option><option value="own_fleet">CPSE riders</option><option value="rapido">Rapido</option><option value="uber_direct">Uber Direct</option>
+          </select>
+        </div>
+        <div className="input-wrapper">
+          <label className="input-label" htmlFor="rp-zone">Area</label>
+          <select id="rp-zone" className="input-field" value={draft.zoneId} onChange={set('zoneId')}>
+            <option value="">All areas</option>
+            {(zones.data?.zones ?? []).map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+            <option value="none">Outside any zone</option>
+          </select>
+        </div>
+        <button type="submit" className="btn btn-primary">Show</button>
+        {can('delivery.reports') && (
+          <button type="button" className="btn btn-secondary" onClick={exportCsv} disabled={downloading || !r || r.totals.total === 0}>{downloading ? 'Preparing…' : 'Download CSV'}</button>
+        )}
+      </form>
+      <p className="tiny">
+        India dates, up to 92 days, counted by when the delivery was asked for. An area is the zone around the pickup point. Each order's delivery fee counts
+        once. Partner cost is the quoted price of delivered trips; "at risk" is booked partner trips that failed or were cancelled, which may still be
+        charged. Rider pay includes bonuses; corrections are shown on their own. The CSV has no customer names, phones or addresses.
+      </p>
+
+      {report.isLoading ? <Spinner large /> : report.error ? <ErrorState error={report.error} onRetry={() => report.refetch()} /> : r && (
+        <>
+          {r.truncated && <p className="tiny" role="alert">Over 20,000 deliveries in this range: the figures cover the first 20,000. Choose fewer days.</p>}
+          <div className="metric-grid">
+            <Tile label="Asked for" value={r.totals.total} />
+            <Tile label="Delivered" value={r.totals.delivered} />
+            <Tile label="Failed / cancelled" value={`${r.totals.failed} / ${r.totals.cancelled}`} />
+            <Tile label="Success rate" value={pct(r.totals.successRate)} />
+            <Tile label="Avg request to door" value={mins(r.totals.avgMinutesToDoor)} />
+            <Tile label="Avg pickup to door" value={mins(r.totals.avgMinutesPickupToDoor)} />
+            {r.includesMoney && r.totals.riderAdjustmentsPaise != null && <Tile label="Rider pay corrections" value={money(r.totals.riderAdjustmentsPaise)} />}
+          </div>
+          {r.totals.total === 0 ? <EmptyState icon={<IconTag size={32} />} title="No deliveries in this range" description="Try other dates or filters." /> : (
+            <>
+              <FiguresTable caption="By partner" first="Partner" rows={r.byProvider.map((p) => ({ key: p.provider ?? 'undecided', name: p.label, f: p }))} showMoney={r.includesMoney} />
+              <FiguresTable caption="By area" first="Area" rows={r.byZone.map((z) => ({ key: z.zoneId ?? 'none', name: z.name, f: z }))} showMoney={r.includesMoney} />
+              <section className="card stack">
+                <h2 className="admin-section-title">Why deliveries failed or were cancelled</h2>
+                {r.failures.reasons.length === 0 ? <p className="tiny">None in this range.</p> : (
+                  <>
+                    <p className="tiny">Stopped by: {r.failures.stoppedBy.map((s) => `${s.label} ${s.failed + s.cancelled}`).join(' · ')}</p>
+                    <div className="table-container table-scroll">
+                      <table className="table">
+                        <thead><tr><th>Reason</th><th>Outcome</th><th className="numeric">Count</th></tr></thead>
+                        <tbody>{r.failures.reasons.map((x) => <tr key={`${x.status}-${x.reason}`}><td>{x.reason}</td><td>{x.status === 'failed' ? 'Failed' : 'Cancelled'}</td><td className="numeric">{x.count}</td></tr>)}</tbody>
+                      </table>
+                    </div>
+                    <h3 className="tiny" style={{ margin: 0 }}>Latest</h3>
+                    <ul className="tiny" style={{ margin: 0 }}>
+                      {r.failures.latest.map((l) => (
+                        <li key={l.id}>
+                          {formatDateTime(l.at)} · {l.storeName ?? 'Shop'}{l.orderNumber ? ` #${l.orderNumber}` : ''} · {l.providerLabel ?? '—'} · {l.status === 'failed' ? 'failed' : 'cancelled'}
+                          {l.stoppedBy ? ` by ${l.stoppedBy.toLowerCase()}` : ''}: {l.reason}
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setOpen(l.id)}>Open</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </section>
+              <FiguresTable caption="By day" first="Date" rows={r.byDay.map((d) => ({ key: d.date, name: d.date, f: d }))} showMoney={r.includesMoney} />
+            </>
+          )}
+        </>
+      )}
       {open && <DeliveryModal id={open} can={can} onClose={() => setOpen(null)} />}
     </div>
   );

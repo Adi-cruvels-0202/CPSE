@@ -56,7 +56,7 @@ const escapeCell = (value) => {
   if (value === null || value === undefined) return '';
   const text = String(value);
   // A leading = + - @ would be run as a formula by a spreadsheet (CSV injection).
-  const safe = /^[=+\-@\t\r]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text) ? `'${text}` : text;
+  const safe = /^(\s*[=+\-@]|[\t\r\n])/.test(text) && !/^-?\d+(\.\d+)?$/.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
 

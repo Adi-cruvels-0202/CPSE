@@ -38,12 +38,12 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Quote and choose by rule (own fleet first / cheapest / fastest) | ✅ | `delivery_settings.selection`, `delivery_quotes` |
 | Common status model; delivery moves the order via `transitionOrder` | ✅ | picked up → `out_for_delivery`, delivered → `completed` |
 | Pickup and drop OTPs | ✅ | Locks after 5 wrong attempts |
-| Proof of delivery (photo) | ❌ | Drop OTP is the only proof today |
+| Proof of delivery (photo) | ✅ | `0058`: photo at the door, optional requirement, private short-lived links |
 | Rider registration, KYC, approval, rider app | ✅ | `/rider` and `/v2/rider`; Admin → Riders |
-| Max active deliveries per rider, configurable | ⚠️ | Riders are limited to **one** active delivery (`RIDER_BUSY`); the limit can't be configured |
+| Max active deliveries per rider, configurable | ✅ | `0059`: `delivery_settings.max_active_deliveries` (1–5, default 1), enforced in offers, admin assign and `accept_delivery_offer` |
 | Rider earnings: base, distance, cancellation | ✅ | `delivery_settings.rider_*_paise`, `rider_earnings` |
-| Rider earnings: extra incentives, peak-hour incentives | ❌ | No incentive or peak rules |
-| Payout cycle | ⚠️ | Payouts are recorded manually against unpaid earnings; there's no cycle or payout provider |
+| Rider earnings: extra incentives, peak-hour incentives | ✅ | `0059`: peak-hour and daily-target bonus rules (zone, days, dates, pause); paid by `post_rider_earnings()` once per delivery / per day; rider sees *Bonuses today*; admins correct pay with signed adjustment lines; a repair job fills in missed pay |
+| Payout cycle | ⚠️ | Payouts are recorded manually (now one locked step, `record_rider_payout()`, a reference once per rider); no cycle or payout provider yet |
 | Delivery zones, providers, priorities, pricing | ✅ | Admin → Delivery (rules, partners, zones) |
 | Reports: cancellations and failures; performance by provider **and region** | ⚠️ | Admin summary covers the last 7 days by status and provider; nothing by region or zone, and no date range |
 | Rapido adapter | ⏳ | `providers/rapido.provider.js` uses placeholder paths; `RAPIDO_MODE=live` after API access |
@@ -184,7 +184,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Product/category exclusions for coin redemption~~ | §3.5 | **Built** (`0058`, `feature/delivery-photo-coin-limits`): shops mark a category or product "No CPSE coins"; checkout caps coins on the other items and spreads the coin discount only over them. Open: removing items from a packed order does not yet give back the coin share (see below) | — |
 | ~~Proof-of-delivery photo~~ | §1.4 | **Built** (`0058`): CPSE riders photograph the parcel at the door (private storage, short-lived links for admin, shop and customer); admins can require it; a finished delivery's photo cannot be changed | — |
 | Coin share when a packed order shrinks | §3.5 | Removing items after packing keeps the whole order discount (0043/0049 adjust paths), so coins can end up on excluded items and no coins go back. Store each line's coin share and return the removed share in a new migration | 1–2 days |
-| Rider incentives and peak-hour pay; configurable max active deliveries | §1.4 | `rider_incentive_rules` with time windows; earnings rows per incentive; setting for max active deliveries | 3–4 days |
+| ~~Rider incentives and peak-hour pay; configurable max active deliveries~~ | §1.4 | **Built** (`0059`, `feature/rider-incentives`). Open: a payout cycle, which waits on a payout provider | — |
 | Delivery reports by zone/region and date range | §1.8 | Extend the admin summary; CSV export | 2 days |
 | Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |
 | Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |

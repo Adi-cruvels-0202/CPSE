@@ -5,6 +5,7 @@ import { distanceKm, travelMinutes } from '../../lib/geo.js';
 import { register, signInWithPassword, endSession, loadMerchant, toSession } from '../auth/auth.service.js';
 import { recordAdminAction } from '../admin/adminLog.js';
 import * as delivery from './delivery.service.js';
+import * as incentives from './incentives.service.js';
 
 /**
  * CPSE riders (migration 0054): their own sign-in at /rider (decision D3), a
@@ -136,6 +137,7 @@ export async function offers(riderRow) {
     const row = await supabaseAdmin.from('delivery_requests').select('*').eq('id', a.request_id).maybeSingle();
     if (!row.data || row.data.status !== 'searching') continue;
     const view = await delivery.riderView(row.data);
+    const bonusPaise = await incentives.peakBonusNow(row.data.pickup_lat, row.data.pickup_lng);
     out.push({
       id: a.id,
       expiresAt: a.expires_at,
@@ -143,6 +145,8 @@ export async function offers(riderRow) {
       tripKm: view.distanceKm,
       etaMinutes: travelMinutes((Number(a.distance_km) || 0) + (view.distanceKm ?? 0), s.avgSpeedKmph),
       payPaise: view.payPaise,
+      // A peak bonus if it is finished while the window is open (the database decides at the door).
+      bonusPaise,
       pickup: view.pickup,
       dropArea: view.drop.area ?? null,
       collectCashPaise: view.collectCashPaise,
@@ -173,24 +177,29 @@ export async function oneDelivery(riderRow, requestId) {
 export async function earnings(riderId, { page = 1, limit = 20 } = {}) {
   const from = (page - 1) * limit;
   const [{ data: rows, error, count }, { data: all }, { data: payouts }] = await Promise.all([
-    supabaseAdmin.from('rider_earnings').select('id, request_id, kind, amount_paise, distance_km, payout_id, created_at', { count: 'exact' })
+    supabaseAdmin.from('rider_earnings').select('*', { count: 'exact' })
       .eq('rider_id', riderId).order('created_at', { ascending: false }).range(from, from + limit - 1),
-    supabaseAdmin.from('rider_earnings').select('amount_paise, payout_id, created_at').eq('rider_id', riderId),
+    supabaseAdmin.from('rider_earnings').select('kind, amount_paise, payout_id, created_at').eq('rider_id', riderId),
     supabaseAdmin.from('rider_payouts').select('id, amount_paise, earnings_count, reference, note, created_at').eq('rider_id', riderId).order('created_at', { ascending: false }),
   ]);
   fail(error, 'Could not load earnings.');
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
+  // "Today" is the India-time day, as bonuses are.
+  const startOfToday = new Date(incentives.indiaDayBounds(incentives.indiaTime().date).from);
   const summary = { unpaidPaise: 0, paidPaise: 0, todayPaise: 0, deliveries: 0 };
   for (const e of all ?? []) {
     if (e.payout_id) summary.paidPaise += e.amount_paise;
     else summary.unpaidPaise += e.amount_paise;
     if (new Date(e.created_at) >= startOfToday) summary.todayPaise += e.amount_paise;
   }
-  summary.deliveries = (all ?? []).length;
+  summary.deliveries = (all ?? []).filter((e) => e.kind === 'delivery').length;
   return {
     summary,
-    earnings: (rows ?? []).map((e) => ({ id: e.id, deliveryId: e.request_id, kind: e.kind, amountPaise: e.amount_paise, distanceKm: e.distance_km === null ? null : Number(e.distance_km), paid: Boolean(e.payout_id), at: e.created_at })),
+    earnings: (rows ?? []).map((e) => ({
+      id: e.id, deliveryId: e.request_id, kind: e.kind, amountPaise: e.amount_paise,
+      distanceKm: e.distance_km === null || e.distance_km === undefined ? null : Number(e.distance_km),
+      // A bonus keeps the rule's name from when it was earned (migration 0059).
+      note: e.note ?? null, paid: Boolean(e.payout_id), at: e.created_at,
+    })),
     payouts: (payouts ?? []).map((p) => ({ id: p.id, amountPaise: p.amount_paise, earningsCount: p.earnings_count, reference: p.reference, note: p.note ?? null, at: p.created_at })),
     total: count ?? 0,
   };
@@ -272,6 +281,58 @@ export async function decide(admin, riderId, decision, { reason }) {
 export async function recordPayout(admin, riderId, { reference, note }) {
   const row = await loadRider(riderId);
   if (!row) throw notFound('Rider');
+  // Migration 0059: one locked step settles every unpaid line, and a reference is used once.
+  const { data: result, error: rpcError } = await supabaseAdmin.rpc('record_rider_payout', {
+    p_rider_id: riderId, p_reference: reference, p_note: note ?? null, p_recorded_by: admin.id,
+  });
+  let amount;
+  let count;
+  if (!rpcError) {
+    if (result === 'not_found') throw notFound('Rider');
+    if (result === 'nothing_owed') throw conflict('Nothing is owed to this rider right now.');
+    if (result === 'duplicate_reference') throw conflict('A payout with this reference is already recorded for this rider.');
+    const { data: payout, error: loadError } = await supabaseAdmin.from('rider_payouts').select('amount_paise, earnings_count').eq('id', result).single();
+    fail(loadError, 'Could not load the payout.');
+    amount = payout.amount_paise;
+    count = payout.earnings_count;
+  } else if (rpcError.code === '23505') {
+    throw conflict('A payout with this reference is already recorded for this rider.');
+  } else if (['42883', 'PGRST202'].includes(rpcError.code)) {
+    ({ amount, count } = await recordPayoutBefore0059(admin, riderId, { reference, note }));
+  } else {
+    throw internal('Could not record the payout.');
+  }
+  await recordAdminAction(admin, {
+    action: 'rider_payout_recorded', targetType: 'rider', targetId: riderId, targetLabel: row.full_name,
+    details: { amountPaise: amount, earnings: count, reference },
+  });
+  return riderDetail(riderId);
+}
+
+/**
+ * A correction to a rider's pay (migration 0059): a new signed line with a
+ * reason, never an edit. The key makes a retried request harmless.
+ */
+export async function adjustEarnings(admin, riderId, { amountPaise, note, key }) {
+  const row = await loadRider(riderId);
+  if (!row) throw notFound('Rider');
+  const { data: result, error } = await supabaseAdmin.rpc('post_rider_adjustment', {
+    p_rider_id: riderId, p_amount_paise: amountPaise, p_note: note, p_key: key, p_created_by: admin.id,
+  });
+  if (error && ['42883', 'PGRST202'].includes(error.code)) throw conflict('Pay corrections need database update 0059. Ask the project owner to apply it.');
+  if (error) throw internal('Could not record the correction.');
+  if (result === 'not_found') throw notFound('Rider');
+  if (result !== 'duplicate') {
+    await recordAdminAction(admin, {
+      action: 'rider_earning_adjusted', targetType: 'rider', targetId: riderId, targetLabel: row.full_name,
+      details: { amountPaise, note, key },
+    });
+  }
+  return riderDetail(riderId);
+}
+
+/** The old way, until migration 0059 is applied. */
+async function recordPayoutBefore0059(admin, riderId, { reference, note }) {
   const { data: unpaid, error } = await supabaseAdmin.from('rider_earnings').select('id, amount_paise').eq('rider_id', riderId).is('payout_id', null);
   fail(error, 'Could not load earnings.');
   const amount = (unpaid ?? []).reduce((sum, e) => sum + e.amount_paise, 0);
@@ -280,13 +341,15 @@ export async function recordPayout(admin, riderId, { reference, note }) {
     .from('rider_payouts').insert({ rider_id: riderId, amount_paise: amount, earnings_count: unpaid.length, reference, note: note ?? null, recorded_by: admin.id })
     .select('*').single();
   fail(insertError, 'Could not record the payout.');
-  const { error: linkError } = await supabaseAdmin.from('rider_earnings').update({ payout_id: payout.id }).in('id', unpaid.map((e) => e.id)).is('payout_id', null);
-  fail(linkError, 'Could not settle the earnings.');
-  await recordAdminAction(admin, {
-    action: 'rider_payout_recorded', targetType: 'rider', targetId: riderId, targetLabel: row.full_name,
-    details: { amountPaise: amount, earnings: unpaid.length, reference },
-  });
-  return riderDetail(riderId);
+  const { data: linked, error: linkError } = await supabaseAdmin
+    .from('rider_earnings').update({ payout_id: payout.id }).in('id', unpaid.map((e) => e.id)).is('payout_id', null).select('id');
+  if (linkError || (linked?.length ?? 0) !== unpaid.length) {
+    // Another payout settled some of these lines first: undo this one rather than record money twice.
+    if (linked?.length) await supabaseAdmin.from('rider_earnings').update({ payout_id: null }).eq('payout_id', payout.id);
+    await supabaseAdmin.from('rider_payouts').delete().eq('id', payout.id);
+    throw conflict('Another payout was recorded at the same time. Refresh and check what is still owed.');
+  }
+  return { amount, count: unpaid.length };
 }
 
 /** Admin assigns a delivery to a rider directly (they agreed by phone). */
@@ -294,23 +357,32 @@ export async function adminAssign(admin, requestId, riderId) {
   const rider = await loadRider(riderId);
   if (!rider || rider.status !== 'approved') throw conflict('Only an approved rider can be assigned.');
   const { data: busy } = await supabaseAdmin.from('delivery_requests').select('id').eq('rider_id', riderId).in('status', ['assigned', 'picked_up', 'in_transit']);
-  if (busy?.length) throw conflict('This rider is already on a delivery.');
+  const { maxActiveDeliveries } = await delivery.settings();
+  if ((busy?.length ?? 0) >= maxActiveDeliveries) {
+    throw conflict(maxActiveDeliveries === 1 ? 'This rider is already on a delivery.' : `This rider already has ${maxActiveDeliveries} deliveries, the most allowed.`);
+  }
   const { data: row } = await supabaseAdmin.from('delivery_requests').select('*').eq('id', requestId).maybeSingle();
   if (!row) throw notFound('Delivery');
   if (!['requested', 'searching'].includes(row.status) || (row.provider && row.provider !== 'own_fleet' && row.booking_ref)) {
     throw conflict('This delivery already has a rider or partner. Cancel it first to reassign.');
   }
   await supabaseAdmin.from('delivery_assignments').update({ status: 'cancelled', responded_at: new Date().toISOString() }).eq('request_id', requestId).eq('status', 'offered');
-  const { error } = await supabaseAdmin.from('delivery_assignments').insert({
+  const { data: assignment, error } = await supabaseAdmin.from('delivery_assignments').insert({
     request_id: requestId, rider_id: riderId, status: 'accepted', assigned_by: 'admin', responded_at: new Date().toISOString(),
     distance_km: distanceKm(rider.last_lat, rider.last_lng, row.pickup_lat, row.pickup_lng), expires_at: new Date().toISOString(),
-  });
+  }).select('id').single();
   if (error?.code === '23505') throw conflict('Someone else just assigned this delivery.');
   fail(error, 'Could not assign.');
-  const { data: moved } = await supabaseAdmin
+  const { data: moved, error: moveError } = await supabaseAdmin
     .from('delivery_requests').update({ status: 'assigned', rider_id: riderId, provider: 'own_fleet', assigned_at: new Date().toISOString() })
     .eq('id', requestId).eq('status', row.status).select('*').maybeSingle();
-  if (!moved) throw conflict('The delivery changed. Refresh and try again.');
+  if (moveError || !moved) {
+    await supabaseAdmin.from('delivery_assignments').update({ status: 'cancelled', responded_at: new Date().toISOString() }).eq('id', assignment.id);
+    // Migration 0059's trigger: the rider took another delivery a moment ago and is at the limit.
+    if (moveError?.code === '23514') throw conflict('This rider just reached the most deliveries allowed at once.');
+    fail(moveError, 'Could not assign.');
+    throw conflict('The delivery changed. Refresh and try again.');
+  }
   await supabaseAdmin.from('delivery_status_history').insert({ request_id: requestId, from_status: row.status, to_status: 'assigned', source: 'admin', note: `Assigned to ${rider.full_name}` });
   await recordAdminAction(admin, { action: 'delivery_assigned', targetType: 'delivery', targetId: requestId, targetLabel: rider.full_name, details: { riderId } });
   return moved;

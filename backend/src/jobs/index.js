@@ -87,6 +87,7 @@ export const JOBS = [
   { name: 'reward-coins-expiry', everySeconds: 86_400, run: rewards.runExpiry },
   { name: 'voucher-reconciliation', everySeconds: 120, run: vouchers.reconcile },
   { name: 'delivery-reconciliation', everySeconds: 30, run: delivery.reconcile },
+  { name: 'rider-earnings-repair', everySeconds: 600, run: delivery.repairRiderEarnings },
   { name: 'support-escalation', everySeconds: 900, run: escalateUnanswered },
   { name: 'abandoned-carts', everySeconds: 3600, run: recordAbandonedCarts },
   { name: 'notification-deliveries', everySeconds: 60, run: runDeliveries },

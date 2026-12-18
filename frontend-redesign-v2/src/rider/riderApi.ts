@@ -19,6 +19,8 @@ export interface Rider {
 export interface Place { name: string | null; phone: string | null; address: string | null; mapsUrl: string | null }
 export interface RiderOffer {
   id: string; expiresAt: string; toPickupKm: number | null; tripKm: number | null; etaMinutes: number; payPaise: number;
+  /** Peak bonus if finished while its window is open (migration 0059). */
+  bonusPaise?: number;
   pickup: Place; dropArea: string | null; collectCashPaise: number | null;
 }
 export interface RiderDelivery {
@@ -30,8 +32,15 @@ export interface RiderDelivery {
 }
 export interface RiderEarnings {
   summary: { unpaidPaise: number; paidPaise: number; todayPaise: number; deliveries: number };
-  earnings: { id: string; deliveryId: string; kind: string; amountPaise: number; distanceKm: number | null; paid: boolean; at: string }[];
+  earnings: { id: string; deliveryId: string | null; kind: string; amountPaise: number; distanceKm: number | null; note?: string | null; paid: boolean; at: string }[];
   payouts: { id: string; amountPaise: number; earningsCount: number; reference: string; note: string | null; at: string }[];
+}
+
+/** Today's bonuses (migration 0059), India time. */
+export interface RiderBonus {
+  id: string; name: string; kind: 'peak' | 'daily_target'; amountPaise: number; startTime: string | null; endTime: string | null;
+  targetDeliveries: number | null; zone: { id: string; name: string | null } | null;
+  state: 'later' | 'now' | 'over' | 'open' | 'earned'; progress?: number; earnedPaise: number;
 }
 
 export const DOC_LABELS: Record<string, string> = {
@@ -140,4 +149,5 @@ export const riderApi = {
   delivered: (id: string, otp: string) => post<{ delivery: RiderDelivery }>(`/rider/deliveries/${id}/delivered`, { otp }),
   cannotDeliver: (id: string, reason: string) => post<{ released: boolean; status: string | null }>(`/rider/deliveries/${id}/cannot-deliver`, { reason }),
   earnings: (page = 1) => send<RiderEarnings>({ method: 'GET', url: '/rider/earnings', params: { page } }),
+  incentives: () => get<{ date: string; bonuses: RiderBonus[] }>('/rider/incentives'),
 };

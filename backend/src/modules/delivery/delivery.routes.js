@@ -12,6 +12,7 @@ import { loginSchema } from '../auth/auth.schemas.js';
 import * as delivery from './delivery.service.js';
 import * as riders from './rider.service.js';
 import * as deliveryAdmin from './deliveryAdmin.service.js';
+import * as incentives from './incentives.service.js';
 
 /**
  * The delivery network (migration 0054).
@@ -241,6 +242,8 @@ riderRouter.get(
   }),
 );
 
+riderRouter.get('/incentives', ...rider(), respond(async (req) => incentives.riderToday(req.rider.id)));
+
 // ── Admin: delivery ─────────────────────────────────────────────────────────
 
 export const adminDeliveryRouter = Router();
@@ -265,9 +268,62 @@ adminDeliveryRouter.put(
       riderPerKmPaise: z.number().int().min(0).max(100_000).optional(),
       riderCancelPaise: z.number().int().min(0).max(1_000_000).optional(),
       proofPhotoRequired: z.boolean().optional(),
+      maxActiveDeliveries: z.number().int().min(1).max(5).optional(),
     }).strict().refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),
   }),
   respond(async (req) => deliveryAdmin.updateSettings(req.admin, req.body)),
+);
+
+// Rider bonuses (migration 0059).
+const time = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'A time like 19:00.');
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'A date like 2026-12-31.');
+const ruleFields = {
+  name: z.string().trim().min(2).max(80),
+  amountPaise: z.number().int().min(1).max(100_000),
+  daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  startTime: time.nullable(),
+  endTime: time.nullable(),
+  targetDeliveries: z.number().int().min(1).max(100).nullable(),
+  zoneId: uuid('zone').nullable(),
+  startsOn: day,
+  endsOn: day.nullable(),
+  isActive: z.boolean(),
+};
+const ruleParams = z.object({ ruleId: uuid('bonus') }).strict();
+const newRule = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('peak'), name: ruleFields.name, amountPaise: ruleFields.amountPaise,
+    daysOfWeek: ruleFields.daysOfWeek.optional(), startTime: time, endTime: time,
+    zoneId: ruleFields.zoneId.optional(), startsOn: day.optional(), endsOn: ruleFields.endsOn.optional(), isActive: z.boolean().optional(),
+  }).strict().refine((v) => v.endTime > v.startTime, { message: 'The end time must be after the start time, on the same day.', path: ['endTime'] }),
+  z.object({
+    kind: z.literal('daily_target'), name: ruleFields.name, amountPaise: ruleFields.amountPaise,
+    daysOfWeek: ruleFields.daysOfWeek.optional(), targetDeliveries: z.number().int().min(1).max(100),
+    zoneId: ruleFields.zoneId.optional(), startsOn: day.optional(), endsOn: ruleFields.endsOn.optional(), isActive: z.boolean().optional(),
+  }).strict(),
+]);
+
+adminDeliveryRouter.get('/incentives', ...admin, may('delivery.view'), respond(async () => incentives.listRules()));
+adminDeliveryRouter.post(
+  '/incentives',
+  writeLimiter,
+  ...admin,
+  may('delivery.manage'),
+  validate({ body: newRule }),
+  respond(async (req) => incentives.createRule(req.admin, req.body), { created: true }),
+);
+adminDeliveryRouter.patch(
+  '/incentives/:ruleId',
+  writeLimiter,
+  requireAuth,
+  validate({ params: ruleParams }),
+  requireAdmin,
+  may('delivery.manage'),
+  validate({
+    body: z.object(Object.fromEntries(Object.entries(ruleFields).map(([k, v]) => [k, v.optional()]))).strict()
+      .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one change.' }),
+  }),
+  respond(async (req) => incentives.updateRule(req.admin, req.params.ruleId, req.body)),
 );
 
 adminDeliveryRouter.get('/summary', ...admin, may('delivery.view'), respond(async () => deliveryAdmin.summary()));
@@ -391,5 +447,19 @@ adminRidersRouter.post(
   writeLimiter, requireAuth, validate({ params: riderParams }), requireAdmin, may('payouts.manage'),
   validate({ body: z.object({ reference: z.string().trim().min(3).max(120), note: z.string().trim().max(300).optional() }).strict() }),
   respond(async (req) => riders.recordPayout(req.admin, req.params.riderId, req.body), { created: true }),
+);
+
+// A correction to a rider's pay (migration 0059): a signed line with a reason; `key` makes a retry harmless.
+adminRidersRouter.post(
+  '/:riderId/adjustments',
+  writeLimiter, requireAuth, validate({ params: riderParams }), requireAdmin, may('payouts.manage'),
+  validate({
+    body: z.object({
+      amountPaise: z.number().int().min(-10_000_000).max(10_000_000).refine((v) => v !== 0, 'Enter an amount other than zero.'),
+      note: z.string().trim().min(3).max(300),
+      key: z.string().trim().min(8).max(80),
+    }).strict(),
+  }),
+  respond(async (req) => riders.adjustEarnings(req.admin, req.params.riderId, req.body), { created: true }),
 );
 

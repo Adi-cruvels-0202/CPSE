@@ -188,7 +188,16 @@ export interface DeliverySettings {
   isActive: boolean; selection: 'own_fleet_first' | 'cheapest' | 'fastest'; offerTimeoutSeconds: number; maxOfferAttempts: number;
   searchRadiusKm: number; avgSpeedKmph: number; riderBasePaise: number; riderPerKmPaise: number; riderCancelPaise: number;
   /** A CPSE rider must photograph the parcel at the door (migration 0058). */
-  proofPhotoRequired: boolean; updatedAt: string;
+  proofPhotoRequired: boolean;
+  /** Deliveries a CPSE rider may carry at once, 1–5 (migration 0059). */
+  maxActiveDeliveries?: number;
+  updatedAt: string;
+}
+/** A rider bonus rule (migration 0059). Times are India time; days 0 = Sunday. */
+export interface RiderIncentive {
+  id: string; name: string; kind: 'peak' | 'daily_target'; amountPaise: number; daysOfWeek: number[];
+  startTime: string | null; endTime: string | null; targetDeliveries: number | null;
+  zone: { id: string; name: string | null } | null; startsOn: string; endsOn: string | null; isActive: boolean; updatedAt: string;
 }
 export interface DeliveryProvider { code: string; name: string; isEnabled: boolean; priority: number; maxCostPaise: number | null; maxEtaMinutes: number | null }
 export interface DeliveryZone { id: string; name: string; city: string | null; centreLat: number; centreLng: number; radiusKm: number; isActive: boolean }
@@ -294,6 +303,9 @@ export const adminApi = {
   updateDeliveryProvider: (code: string, body: Partial<Omit<DeliveryProvider, 'code' | 'name'>>) => patch<{ provider: DeliveryProvider }>("/admin/delivery/providers", { code, ...body }),
   deliveryZones: () => get<{ zones: DeliveryZone[] }>("/admin/delivery/zones"),
   createDeliveryZone: (body: Omit<DeliveryZone, 'id'>) => post<{ zone: DeliveryZone }>("/admin/delivery/zones", body),
+  riderIncentives: () => get<{ rules: RiderIncentive[]; available: boolean }>("/admin/delivery/incentives"),
+  createRiderIncentive: (body: Record<string, unknown>) => post<{ rule: RiderIncentive }>("/admin/delivery/incentives", body),
+  updateRiderIncentive: (ruleId: string, body: Record<string, unknown>) => patch<{ rule: RiderIncentive }>(`/admin/delivery/incentives/${ruleId}`, body),
   updateDeliveryZone: (zoneId: string, body: Omit<DeliveryZone, 'id'>) => put<{ zone: DeliveryZone }>(`/admin/delivery/zones/${zoneId}`, body),
   deliveries: (params: { status?: string; page?: number }) => send<{ deliveries: AdminDelivery[] }>({ method: "get", url: "/admin/delivery/requests", params }),
   delivery: (requestId: string) => get<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}`),
@@ -306,6 +318,8 @@ export const adminApi = {
   decideRider: (riderId: string, decision: 'approve' | 'reject' | 'suspend' | 'reinstate', reason?: string) =>
     post<AdminRiderDetail>(`/admin/riders/${riderId}/${decision}`, reason ? { reason } : {}),
   recordRiderPayout: (riderId: string, body: { reference: string; note?: string }) => post<AdminRiderDetail>(`/admin/riders/${riderId}/payouts`, body),
+  /** A signed correction to a rider's pay (migration 0059); the same key twice changes nothing. */
+  adjustRiderEarnings: (riderId: string, body: { amountPaise: number; note: string; key: string }) => post<AdminRiderDetail>(`/admin/riders/${riderId}/adjustments`, body),
   googleSettings: () => get<{ settings: GoogleSettings }>("/admin/google/settings"),
   saveGoogleSettings: (isEnabled: boolean) => put<{ settings: GoogleSettings }>("/admin/google/settings", { isEnabled }),
   googleConnections: (params: { status?: string; page?: number }) =>

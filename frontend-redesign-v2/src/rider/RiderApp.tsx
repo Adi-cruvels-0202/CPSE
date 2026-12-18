@@ -171,7 +171,7 @@ function Signed({ onSignedOut }: { onSignedOut: () => void }) {
               <button key={value} type="button" aria-current={tab === value ? 'page' : undefined} onClick={() => setTab(value)}>{label}</button>
             ))}
           </nav>
-          {tab === 'offers' && <Offers online={rider.isOnline} onAccepted={() => setTab('active')} />}
+          {tab === 'offers' && <><BonusesToday /><Offers online={rider.isOnline} onAccepted={() => setTab('active')} /></>}
           {tab === 'active' && <Deliveries scope="active" />}
           {tab === 'history' && <Deliveries scope="history" />}
           {tab === 'earnings' && <Earnings />}
@@ -305,7 +305,7 @@ function Offers({ online, onAccepted }: { online: boolean; onAccepted: () => voi
         return (
           <li key={offer.id} className="rider__card stack">
             <div className="rider__spread">
-              <strong className="rider__pay">{formatPaise(offer.payPaise)}</strong>
+              <strong className="rider__pay">{formatPaise(offer.payPaise)}{offer.bonusPaise ? <span className="rider__bonus"> + {formatPaise(offer.bonusPaise)} peak bonus</span> : null}</strong>
               <span className="tiny" aria-label="Time left">{secondsLeft}s left</span>
             </div>
             <p className="rider__line"><b>Pick up</b> {offer.pickup.name}{offer.pickup.address ? ` · ${offer.pickup.address}` : ''}</p>
@@ -365,6 +365,7 @@ function ActiveDelivery({ delivery }: { delivery: RiderDelivery }) {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['rider-deliveries'] });
     queryClient.invalidateQueries({ queryKey: ['rider-earnings'] });
+    queryClient.invalidateQueries({ queryKey: ['rider-incentives'] });
   };
   const confirm = useMutation({
     mutationFn: () => (atShop ? riderApi.pickedUp(delivery.id, code) : riderApi.delivered(delivery.id, code)),
@@ -447,6 +448,43 @@ function HistoryRow({ delivery }: { delivery: RiderDelivery }) {
 
 // ── Earnings and profile ────────────────────────────────────────────────────
 
+const EARNING_LABELS: Record<string, string> = {
+  delivery: 'Delivery', cancellation: 'Cancelled trip', peak_bonus: 'Peak bonus', target_bonus: 'Daily target bonus', adjustment: 'Correction',
+};
+
+/** Today's bonuses and progress (migration 0059); nothing when there are none. */
+function BonusesToday() {
+  const query = useQuery({ queryKey: ['rider-incentives'], queryFn: () => riderApi.incentives(), refetchInterval: 60_000 });
+  const bonuses = (query.data?.bonuses ?? []).filter((b) => b.state !== 'over' || b.earnedPaise > 0);
+  if (bonuses.length === 0) return null;
+  return (
+    <section className="rider__card stack" aria-labelledby="bonuses-today">
+      <h2 id="bonuses-today">Bonuses today</h2>
+      <ul className="rider__lines">
+        {bonuses.map((b) => (
+          <li key={b.id}>
+            <span>
+              {b.name}{b.zone?.name ? ` · ${b.zone.name}` : ''}
+              <br />
+              <span className="tiny">
+                {b.kind === 'peak'
+                  ? `+${formatPaise(b.amountPaise)} per delivery, ${b.startTime}–${b.endTime}${b.state === 'now' ? ' · on now' : b.state === 'later' ? ' · later today' : ' · over'}`
+                  : b.state === 'earned'
+                    ? `Earned: ${b.targetDeliveries} deliveries done`
+                    : `${b.progress ?? 0} of ${b.targetDeliveries} deliveries`}
+              </span>
+              {b.kind === 'daily_target' && b.state !== 'earned' && (
+                <progress className="rider__progress" max={b.targetDeliveries ?? 1} value={b.progress ?? 0} aria-label={`${b.name} progress`} />
+              )}
+            </span>
+            <span>{b.earnedPaise > 0 ? `${formatPaise(b.earnedPaise)} earned` : b.kind === 'daily_target' ? formatPaise(b.amountPaise) : ''}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Earnings() {
   const query = useQuery({ queryKey: ['rider-earnings'], queryFn: () => riderApi.earnings() });
   if (query.isLoading) return <p className="rider__card">Loading…</p>;
@@ -454,6 +492,7 @@ function Earnings() {
   const { summary, earnings, payouts } = query.data.data;
   return (
     <div className="stack">
+      <BonusesToday />
       <section className="rider__card rider__tiles" aria-label="Earnings summary">
         <div><span className="tiny">Today</span><strong>{formatPaise(summary.todayPaise)}</strong></div>
         <div><span className="tiny">To be paid</span><strong>{formatPaise(summary.unpaidPaise)}</strong></div>
@@ -465,7 +504,7 @@ function Earnings() {
           <ul className="rider__lines">
             {earnings.map((e) => (
               <li key={e.id}>
-                <span>{e.kind === 'delivery' ? 'Delivery' : 'Cancelled trip'}{e.distanceKm !== null ? ` · ${e.distanceKm} km` : ''}<br /><span className="tiny">{new Date(e.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></span>
+                <span>{EARNING_LABELS[e.kind] ?? 'Earning'}{e.note ? `: ${e.note}` : ''}{e.distanceKm !== null ? ` · ${e.distanceKm} km` : ''}<br /><span className="tiny">{new Date(e.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></span>
                 <span>{formatPaise(e.amountPaise)}{e.paid ? <span className="tiny"> · paid</span> : null}</span>
               </li>
             ))}

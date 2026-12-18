@@ -50,6 +50,8 @@ export const endpoints = {
       api.get(`/stores/${slug}/products/${productId}`, { auth: 'optional' }),
     // Live offers and the coupons this visitor may use (public, personal when signed in).
     offers: (slug) => api.get(`/stores/${slug}/offers`, { auth: 'optional' }),
+    // CPSE coin campaigns covering this shop right now (public).
+    campaigns: (slug) => api.get(`/stores/${slug}/campaigns`, { auth: 'optional' }),
     search: (slug, query) => api.get(`/stores/${slug}/search`, { auth: 'optional', query }),
     save: (storeId) => api.post(`/stores/${storeId}/save`, undefined),
     unsave: (storeId) => api.delete(`/stores/${storeId}/save`),

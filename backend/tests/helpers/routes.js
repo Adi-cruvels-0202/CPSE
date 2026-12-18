@@ -62,6 +62,7 @@ export const PUBLIC_ROUTES = new Map([
   ['GET /stores/:slug/search', 'public store search'],
   ['GET /payments/methods', 'shown on checkout before anything exists'],
   ['GET /stores/:slug/offers', "a store's live offers, on its public page"],
+  ['GET /stores/:slug/campaigns', "CPSE coin campaigns covering a store, on its public page"],
   ['GET /offers/nearby', 'the local offer banner, before sign-in'],
   ['GET /stores/:slug/smart-search', 'plain-words search on the public store page'],
   ['POST /stores/assistant', 'the home assistant — read-only, recommends shops and compares lists before sign-in'],

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { CoinCampaigns } from '@/merchant/components/rewards/CoinCampaigns';
 import { NavLink, Navigate, Route, Routes, useNavigate } from './router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Coins, LayoutGrid, MapPin, MessageSquareWarning, ShieldCheck, Store, UserRound, History, Loader2 } from 'lucide-react';
@@ -869,12 +870,24 @@ function RidersRoute() {
 
 function RewardsPage() {
   const can = useCan();
-  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers' | 'coupons' | 'referrals'>('rules');
+  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers' | 'coupons' | 'campaigns' | 'referrals'>('rules');
   return (
     <div>
       <PageHeader title="Rewards" subtitle="CPSE coins: one wallet per customer, across every shop. Shops' own points are separate." />
-      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'referrals', label: 'Referrals' }]} />
-      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : <Referrals can={can} />}
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'campaigns', label: 'Coin campaigns' }, { value: 'referrals', label: 'Referrals' }]} />
+      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : tab === 'campaigns' ? (
+        <CoinCampaigns
+          queryKey={['admin-coin-campaigns']}
+          load={() => adminApi.coinCampaigns()}
+          create={can('rewards.configure') ? (body) => adminApi.createCoinCampaign(body) : undefined}
+          update={(id, body) => adminApi.updateCoinCampaign(id, body)}
+          canEdit={(c) => can('rewards.configure') && c.fundedBy === 'cpse'}
+          canToggle={() => can('rewards.configure')}
+          canApprove={(c) => can('rewards.configure') && c.fundedBy === 'shop'}
+          shopTypes={SHOP_TYPE_LABELS}
+          intro="CPSE campaigns give extra coins at every shop, or the kinds and cities you choose; CPSE pays. Shops' own campaigns are listed too: they give nothing until you approve them (the shop owes CPSE for the coins, and that is not collected automatically yet), and you can switch them off."
+        />
+      ) : <Referrals can={can} />}
     </div>
   );
 }

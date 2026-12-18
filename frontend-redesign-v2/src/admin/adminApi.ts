@@ -165,6 +165,8 @@ export interface ReviewView {
 }
 
 // ── Platform rewards (CPSE coins) ───────────────────────────────────────────
+import type { CoinCampaign } from "@/merchant/components/rewards/CoinCampaigns";
+export type { CoinCampaign };
 export interface RewardSettings {
   isActive: boolean; earnCoinsPer100: number; coinValuePaise: number; minOrderPaiseToEarn: number; maxCoinsPerOrder: number | null;
   firstOrderBonus: number; milestoneOrders: number | null; milestoneBonus: number; pendingDays: number; expiryDays: number | null;
@@ -308,6 +310,9 @@ export const adminApi = {
   reply: (id: string, body: string, resolve = false) => post<{ conversation: Conversation }>(`/admin/support/${id}/messages`, { body, resolve }),
   rewardSettings: () => get<{ settings: RewardSettings }>("/admin/rewards/settings"),
   saveRewardSettings: (body: Partial<Omit<RewardSettings, "updatedAt">>) => put<{ settings: RewardSettings }>("/admin/rewards/settings", body),
+  coinCampaigns: () => get<{ campaigns: CoinCampaign[]; ready: boolean }>("/admin/rewards/campaigns"),
+  createCoinCampaign: (body: Record<string, unknown>) => post<{ campaign: CoinCampaign }>("/admin/rewards/campaigns", body),
+  updateCoinCampaign: (id: string, body: Record<string, unknown>) => patch<{ campaign: CoinCampaign }>(`/admin/rewards/campaigns/${id}`, body),
   rewardSummary: () => get<{ summary: RewardSummary }>("/admin/rewards/summary"),
   rewardWallets: (params: { search?: string; page?: number }) => send<{ wallets: { customer: RewardPerson; wallet: RewardWallet }[] }>({ method: "get", url: "/admin/rewards/wallets", params }),
   rewardWallet: (customerId: string, page = 1) => send<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>({ method: "get", url: `/admin/rewards/wallets/${customerId}`, params: { page } }),

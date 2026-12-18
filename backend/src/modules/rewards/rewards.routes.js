@@ -4,9 +4,10 @@ import { validate } from '../../middleware/validate.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth, requireCustomer } from '../../middleware/requireAuth.js';
 import { requireAdmin, requirePermission } from '../../middleware/requireAdmin.js';
-import { respond, respondPage, pageQuery, uuid, ownStore } from '../../lib/merchantRoute.js';
+import { respond, respondPage, pageQuery, uuid, ownStore, storeIdParams } from '../../lib/merchantRoute.js';
 import { SHOP_CATEGORIES } from '../merchantStores/merchantStore.schemas.js';
 import * as rewards from './rewards.service.js';
+import * as campaigns from './campaigns.service.js';
 
 /**
  * Platform rewards (migration 0050).
@@ -30,6 +31,41 @@ meRewardsRouter.get(
     return { data: { entries }, total };
   }),
 );
+
+/** `GET /stores/:slug/campaigns` (public): coin campaigns covering this shop right now. */
+export const storeCampaignsHandler = [
+  validate({ params: z.object({ slug: z.string().trim().min(1).max(60).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/i, 'Not a valid store link.') }).strict() }),
+  respond(async (req) => campaigns.forStorePage(req.params.slug)),
+];
+
+// ── Campaigns (migration 0060): shared body rules ───────────────────────────
+
+const when = z.string().datetime({ offset: true, message: 'A date and time like 2026-12-24T18:00:00+05:30.' });
+const campaignFields = {
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(300).nullable(),
+  kind: z.enum(['multiplier', 'bonus']),
+  multiplier: z.number().min(1.1).max(5).multipleOf(0.1),
+  bonusCoins: z.number().int().min(1).max(100000),
+  minOrderPaise: z.number().int().min(0).max(100_000_000),
+  budgetCoins: z.number().int().min(1).max(100_000_000),
+  maxPerCustomer: z.number().int().min(1).max(1000).nullable(),
+  startsAt: when,
+  endsAt: when,
+};
+const platformFields = {
+  shopCategories: z.array(z.enum(SHOP_CATEGORIES)).max(30).nullable(),
+  cities: z.array(z.string().trim().min(1).max(60)).max(50).nullable(),
+};
+const createBody = (fields) => {
+  const { kind, name, budgetCoins, startsAt, endsAt, ...rest } = fields;
+  return z.object({ kind, name, budgetCoins, startsAt, endsAt, ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v.optional()])) }).strict();
+};
+const updateBody = (fields) =>
+  z.object({ ...Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.optional()])), isActive: z.boolean().optional() })
+    .strict()
+    .refine((b) => Object.keys(b).length > 0, 'Nothing to change.');
+const campaignParams = z.object({ campaignId: uuid('campaign') }).strict();
 
 // ── Admin ───────────────────────────────────────────────────────────────────
 
@@ -79,6 +115,25 @@ adminRewardsRouter.put(
       .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),
   }),
   respond(async (req) => ({ settings: await rewards.updateSettings(req.admin, req.body) })),
+);
+
+adminRewardsRouter.get(
+  '/campaigns', ...admin, may('rewards.view'),
+  validate({ query: z.object({ scope: z.enum(['cpse', 'shops', 'all']).default('all'), state: z.enum(['running', 'upcoming', 'paused', 'awaiting_approval', 'ended', 'all']).default('all') }).strict() }),
+  respond(async (req) => campaigns.adminList(req.query)),
+);
+adminRewardsRouter.post(
+  '/campaigns', writeLimiter, ...admin, may('rewards.configure'),
+  validate({ body: createBody({ ...campaignFields, ...platformFields }) }),
+  respond(async (req) => campaigns.adminCreate(req.admin, req.body), { created: true }),
+);
+adminRewardsRouter.patch(
+  '/campaigns/:campaignId', writeLimiter, requireAuth,
+  validate({ params: campaignParams }),
+  requireAdmin,
+  may('rewards.configure'),
+  validate({ body: updateBody({ ...campaignFields, ...platformFields, approved: z.boolean() }) }),
+  respond(async (req) => campaigns.adminUpdate(req.admin, req.params.campaignId, req.body)),
 );
 
 adminRewardsRouter.get('/summary', ...admin, may('rewards.view'), respond(async () => ({ summary: await rewards.summary() })));
@@ -167,4 +222,16 @@ merchantRewardsRouter.put(
     const { total, ...data } = await rewards.setStoreParticipation(req.store, req.body);
     return data;
   }),
+);
+
+merchantRewardsRouter.get('/:storeId/campaigns', ...ownStore(), respond(async (req) => campaigns.storeList(req.store)));
+merchantRewardsRouter.post(
+  '/:storeId/campaigns',
+  ...ownStore({ body: createBody(campaignFields), write: true }),
+  respond(async (req) => campaigns.storeCreate(req.store, req.merchant.id, req.body), { created: true }),
+);
+merchantRewardsRouter.patch(
+  '/:storeId/campaigns/:campaignId',
+  ...ownStore({ params: storeIdParams({ campaignId: uuid('campaign') }), body: updateBody(campaignFields), write: true }),
+  respond(async (req) => campaigns.storeUpdate(req.store, req.params.campaignId, req.body)),
 );

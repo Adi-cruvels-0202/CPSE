@@ -72,12 +72,12 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Coin wallet (available / pending / reserved / expired / totals) and history | ✅ | `0050_platform_rewards.sql`, `/coins` |
 | Earning rules, return window, expiry, no coins for cancelled orders, refund reversal, no duplicates | ✅ | `reward_settings`, ledger triggers, jobs |
 | Coin redemption at checkout (single and multi-shop), limits, merchant opt-out, funding split | ✅ | `0052_coin_redemption.sql` |
-| Product/category exclusions for redemption | ⚠️ | Shop-type exclusions exist; product and category exclusions not found |
+| Product/category exclusions for redemption | ✅ | `0058`: shops mark a category or product "No CPSE coins" |
 | Hubble catalogue, issuance, reconciliation, voucher wallet | ⏳ | Works on the mock provider (`0053_vouchers.sql`); `hubble.provider.js` to be confirmed with partner access |
 | Paying cash for part of a voucher | ❌ | Vouchers are coins-only today; the spec's "customer pays the rest" needs a real payment gateway |
 | Platform coupons, stacking with coins, referrals | ✅ | `0055_platform_coupons_and_referrals.sql` |
-| Seasonal, category and festival campaigns with **budgets** | ❌ | Coupons have dates and shop types, but there's no campaign object, no budget in ₹ or coins, and no tracking of spend against a budget |
-| Double-coins and region-specific campaigns; merchant-sponsored campaigns | ❌ | |
+| Seasonal, category and festival campaigns with **budgets** | ⚠️ | **Coin campaigns built** (`0060`, `feature/coin-campaigns`): double/N× and bonus coins, dates, shop types, cities, minimum order, per-customer limit, coin budget (locked, never overspent, refunds give it back). Still open: rupee budgets across discount coupons (part 2) |
+| Double-coins and region-specific campaigns; merchant-sponsored campaigns | ✅ | `0060`: CPSE campaigns by shop type and city; shops run their own, paid by the shop, after CPSE approves each one (value recorded per grant; collecting it from shops is not built yet) |
 | Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
 | Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
 | Reward analytics, voucher revenue and cost monitoring | ⚠️ | Liability summary exists; no analytics or margin views |
@@ -180,7 +180,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 
 | Item | Spec | Suggested approach | Estimate |
 |---|---|---|---|
-| Campaigns with budgets (double coins, festival, shop-local, region, merchant-sponsored) | §3.8 | `reward_campaigns` (type, multiplier or bonus, region, dates, budget in coins and paise, spent, usage limits, funder); earning and coupon paths check and draw down the budget under a row lock | 6–8 days |
+| Campaigns with budgets: part 2, discount campaigns | §3.8 | Coin campaigns are **built** (`0060`, `feature/coin-campaigns`). Left: group coupons under a campaign with one rupee budget, checked in `create_order` under a lock; spend = applied coupon redemptions | 2–3 days |
 | ~~Product/category exclusions for coin redemption~~ | §3.5 | **Built** (`0058`, `feature/delivery-photo-coin-limits`): shops mark a category or product "No CPSE coins"; checkout caps coins on the other items and spreads the coin discount only over them. Open: removing items from a packed order does not yet give back the coin share (see below) | — |
 | ~~Proof-of-delivery photo~~ | §1.4 | **Built** (`0058`): CPSE riders photograph the parcel at the door (private storage, short-lived links for admin, shop and customer); admins can require it; a finished delivery's photo cannot be changed | — |
 | Coin share when a packed order shrinks | §3.5 | Removing items after packing keeps the whole order discount (0043/0049 adjust paths), so coins can end up on excluded items and no coins go back. Store each line's coin share and return the removed share in a new migration | 1–2 days |
@@ -228,6 +228,6 @@ The full `vitest run` with default parallelism is killed by the OS (exit 137, ou
 
 1. ~~**Google Phase 1 now?**~~ Built (§3.6).
 2. ~~**Slug changes:**~~ Redirect history (§3.6).
-3. **Campaigns:** who can fund them (platform only, or merchants too) and the budget units (coins, rupees or both)?
+3. ~~**Campaigns:**~~ Decided: CPSE and shops can fund them; coin budgets for coin campaigns, rupee budgets for discount campaigns (part 2).
 4. **Vouchers with cash:** keep vouchers coins-only until a real gateway exists?
 5. **Next priority among the remaining items in §4.**

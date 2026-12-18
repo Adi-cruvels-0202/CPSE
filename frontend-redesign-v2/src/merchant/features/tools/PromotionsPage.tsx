@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { productApi } from '../../api/endpoints';
-import { couponApi, loyaltyApi, offerApi, storeCoinsApi, type Batch, type Coupon, type LoyaltyProgram, type Reward } from '../../api/ops';
+import { coinCampaignApi, couponApi, loyaltyApi, offerApi, storeCoinsApi, type Batch, type Coupon, type LoyaltyProgram, type Reward } from '../../api/ops';
 import { errorMessage } from '../../api/client';
 import { useActiveStore } from '../../hooks/useStore';
 import { useToast } from '../../hooks/useToast';
 import { formatPaise, rupeesToPaise } from '../../lib/money';
 import { EmptyState, ErrorState, Modal, NoStore, PageHeader, Spinner, SubTabs, formatDate, formatDateTime } from '../../components/common/ui';
 import { IconPlus, IconTag } from '../../components/icons/Icons';
+import { CoinCampaigns } from '../../components/rewards/CoinCampaigns';
 
 /**
  * Loyalty, coupons and local offers (roadmap §4 P3, Phase C, §5 P4). The
@@ -70,6 +71,18 @@ function PlatformCoins({ storeId }: { storeId: string }) {
           {' '}Coins used on an order that is cancelled or rejected go back to the customer.
         </p>
         {!participation.programmeOn && <p className="tiny">CPSE has paused spending coins for now, so no customer can use them at the moment.</p>}
+      </div>
+      <div className="card stack">
+        <h3 style={{ marginTop: 0 }}>Coin campaigns</h3>
+        <CoinCampaigns
+          queryKey={['store-coin-campaigns', storeId]}
+          load={() => coinCampaignApi.list(storeId)}
+          create={(body) => coinCampaignApi.create(storeId, body)}
+          update={(id, body) => coinCampaignApi.update(storeId, id, body)}
+          canEdit={() => true}
+          canToggle={() => true}
+          intro="Give your customers extra CPSE coins on orders at your shop, for example double coins this weekend. You pay for the coins you give (their value is shown below each campaign), up to the budget you set. CPSE approves each campaign before it starts giving coins, and again if you change its offer, budget or dates; after it starts the budget can only go up. CPSE settles the cost with you; it is not automatic yet."
+        />
       </div>
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Orders paid partly with coins</h3>

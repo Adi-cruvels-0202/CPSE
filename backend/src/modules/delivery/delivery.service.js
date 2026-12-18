@@ -65,6 +65,8 @@ export const toSettings = (row) => ({
   riderPerKmPaise: row.rider_per_km_paise,
   riderCancelPaise: row.rider_cancel_paise,
   proofPhotoRequired: Boolean(row.proof_photo_required),
+  // Before migration 0059 the column is missing: one at a time, as before.
+  maxActiveDeliveries: row.max_active_deliveries ?? 1,
   updatedAt: row.updated_at,
 });
 
@@ -77,7 +79,8 @@ export async function settings() {
   return toSettings(created);
 }
 
-export const riderPay = (km, s) => Math.round(s.riderBasePaise + s.riderPerKmPaise * (km ?? 0));
+// Whole-number arithmetic on km to 2 decimals, so it matches the database's round() to the paisa.
+export const riderPay = (km, s) => Math.round((s.riderBasePaise * 100 + s.riderPerKmPaise * Math.round((km ?? 0) * 100)) / 100);
 
 // ── Reading ─────────────────────────────────────────────────────────────────
 
@@ -460,7 +463,10 @@ export async function candidateRiders(row, s) {
     supabaseAdmin.from('delivery_requests').select('rider_id').in('rider_id', ids).in('status', ACTIVE_WITH_RIDER),
     supabaseAdmin.from('delivery_assignments').select('rider_id').eq('request_id', row.id),
   ]);
-  const skip = new Set([...(busy ?? []).map((b) => b.rider_id), ...(tried ?? []).map((t) => t.rider_id)]);
+  const load = new Map();
+  for (const b of busy ?? []) load.set(b.rider_id, (load.get(b.rider_id) ?? 0) + 1);
+  const full = [...load].filter(([, n]) => n >= s.maxActiveDeliveries).map(([id]) => id);
+  const skip = new Set([...full, ...(tried ?? []).map((t) => t.rider_id)]);
   return riders
     .filter((r) => !skip.has(r.id))
     .map((r) => ({ ...r, km: distanceKm(r.last_lat, r.last_lng, row.pickup_lat, row.pickup_lng) }))
@@ -517,7 +523,7 @@ export async function acceptOffer(rider, assignmentId) {
     expired: [409, 'OFFER_EXPIRED', 'That offer timed out and went to another rider.'],
     not_searching: [409, 'OFFER_GONE', 'That delivery is no longer looking for a rider.'],
     not_approved: [403, 'RIDER_NOT_APPROVED', 'Your rider account is not approved.'],
-    busy: [409, 'RIDER_BUSY', 'Finish your current delivery first.'],
+    busy: [409, 'RIDER_BUSY', 'You are carrying as many deliveries as allowed. Finish one first.'],
   };
   if (data !== 'accepted') {
     const [status, code, message] = messages[data] ?? [409, 'CONFLICT', 'Could not accept.'];
@@ -601,7 +607,7 @@ export async function delivered(rider, requestId, { otp: given }) {
   await checkOtp(row, given, 'drop_otp');
   const moved = await setStatus(row, 'delivered', 'rider');
   if (!moved) throw conflict('The delivery changed. Refresh and try again.');
-  await addEarning(moved, rider.id, 'delivery', riderPay(num(moved.distance_km), s));
+  await postEarnings(moved, 'delivery', () => riderPay(num(moved.distance_km), s));
   return moved;
 }
 
@@ -622,15 +628,56 @@ export async function riderCannotDeliver(rider, requestId, { reason }) {
   const moved = await setStatus(row, 'failed', 'rider', { note: reason, patch: { failure_reason: `The rider could not deliver: ${reason}` } });
   if (moved) {
     const s = await settings();
-    await addEarning(moved, rider.id, 'cancellation', s.riderCancelPaise);
+    await postEarnings(moved, 'cancellation', () => s.riderCancelPaise);
   }
   return moved;
 }
 
-async function addEarning(row, riderId, kind, amountPaise) {
-  const { error } = await supabaseAdmin
-    .from('rider_earnings').insert({ rider_id: riderId, request_id: row.id, kind, amount_paise: amountPaise, distance_km: row.distance_km });
-  if (error && error.code !== '23505') logger.error('could not record a rider earning', { requestId: row.id, reason: error.message });
+const MISSING_FUNCTION = new Set(['42883', 'PGRST202']);
+
+/**
+ * A rider's pay (and, from migration 0059, bonuses) for a finished or failed
+ * delivery: written by the database in one locked step, never twice. A miss
+ * here is picked up by repairRiderEarnings().
+ */
+async function postEarnings(row, kind, fallbackAmount) {
+  const { error } = await supabaseAdmin.rpc('post_rider_earnings', { p_request_id: row.id, p_kind: kind });
+  if (!error) return;
+  if (!MISSING_FUNCTION.has(error.code)) {
+    logger.error('could not record a rider earning', { requestId: row.id, kind, reason: error.message });
+    return;
+  }
+  // Before migration 0059: pay only, as before.
+  const { error: insertError } = await supabaseAdmin
+    .from('rider_earnings').insert({ rider_id: row.rider_id, request_id: row.id, kind, amount_paise: fallbackAmount(), distance_km: row.distance_km });
+  if (insertError && insertError.code !== '23505') logger.error('could not record a rider earning', { requestId: row.id, reason: insertError.message });
+}
+
+const REPAIR_WINDOW_MS = 7 * 86_400_000;
+
+/**
+ * Job: pay that should exist and does not (migration 0059): finished CPSE
+ * deliveries with no pay line, trips owed cancellation pay, and the last half
+ * hour's deliveries again for bonuses. The database picks them, oldest first;
+ * posting is idempotent.
+ */
+export async function repairRiderEarnings({ now = new Date() } = {}) {
+  const since = new Date(now.getTime() - REPAIR_WINDOW_MS).toISOString();
+  const { data: todo, error } = await supabaseAdmin.rpc('rider_pay_to_repair', { p_since: since, p_limit: 200 });
+  if (error) {
+    if (MISSING_FUNCTION.has(error.code)) return { repaired: 0, skipped: 'needs migration 0059' };
+    fail(error, 'Could not look for unpaid deliveries.');
+  }
+  let repaired = 0;
+  for (const item of todo ?? []) {
+    const { data: written, error: rpcError } = await supabaseAdmin.rpc('post_rider_earnings', { p_request_id: item.request_id, p_kind: item.kind });
+    if (rpcError) {
+      logger.error('could not repair a rider earning', { requestId: item.request_id, kind: item.kind, reason: rpcError.message });
+      continue;
+    }
+    if (written > 0) repaired += 1;
+  }
+  return { repaired };
 }
 
 // ── Cancelling ──────────────────────────────────────────────────────────────
@@ -651,7 +698,7 @@ async function cancelRequest(row, { reason, source }) {
   const moved = await setStatus(row, 'cancelled', source, { note: reason, patch: { cancel_reason: reason } });
   if (moved && row.rider_id && row.status === 'assigned') {
     const s = await settings();
-    await addEarning(moved, row.rider_id, 'cancellation', s.riderCancelPaise);
+    await postEarnings(moved, 'cancellation', () => s.riderCancelPaise);
   }
   return moved ?? row;
 }

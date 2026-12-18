@@ -6,7 +6,7 @@ import { formatPaise } from '@/merchant/lib/money';
 import { EmptyState, ErrorState, Modal, PageHeader, Pagination, Spinner, SubTabs, formatDateTime } from '@/merchant/components/common/ui';
 import { IconTag, IconUser } from '@/merchant/components/icons/Icons';
 import { ProofPhoto } from '@/components/cpse/ProofPhoto';
-import { adminApi, type AdminRider, type DeliveryProvider, type DeliverySettings, type DeliveryZone } from './adminApi';
+import { adminApi, type AdminRider, type DeliveryProvider, type DeliverySettings, type DeliveryZone, type RiderIncentive } from './adminApi';
 
 /**
  * Admin → Delivery and Admin → Riders (migration 0054). Operations watch and
@@ -187,6 +187,7 @@ function DeliverySettingsPanel({ can }: { can: Can }) {
       searchRadiusKm: String(s.searchRadiusKm), avgSpeedKmph: String(s.avgSpeedKmph),
       riderBase: rupees(s.riderBasePaise), riderPerKm: rupees(s.riderPerKmPaise), riderCancel: rupees(s.riderCancelPaise),
       proofPhotoRequired: s.proofPhotoRequired,
+      maxActiveDeliveries: String(s.maxActiveDeliveries ?? 1),
     });
   }, [settings.data, form]);
 
@@ -223,6 +224,7 @@ function DeliverySettingsPanel({ can }: { can: Can }) {
       searchRadiusKm: Number(form.searchRadiusKm), avgSpeedKmph: Number(form.avgSpeedKmph),
       riderBasePaise: toPaise(String(form.riderBase)) ?? 0, riderPerKmPaise: toPaise(String(form.riderPerKm)) ?? 0, riderCancelPaise: toPaise(String(form.riderCancel)) ?? 0,
       proofPhotoRequired: Boolean(form.proofPhotoRequired),
+      maxActiveDeliveries: Number(form.maxActiveDeliveries),
     });
   };
 
@@ -257,6 +259,7 @@ function DeliverySettingsPanel({ can }: { can: Can }) {
           {field('riderBase', 'Rider pay per delivery (₹)')}
           {field('riderPerKm', 'Plus per km (₹)')}
           {field('riderCancel', 'Rider pay when a trip they took is called off (₹)')}
+          {field('maxActiveDeliveries', 'Deliveries a rider can carry at once', '1–5. Riders at the limit get no new offers.')}
         </div>
         {editable && <div><button type="submit" className="btn btn-primary" disabled={save.isPending}>Save rules</button></div>}
       </form>
@@ -274,8 +277,125 @@ function DeliverySettingsPanel({ can }: { can: Can }) {
         )}
       </section>
 
+      <RiderBonuses zones={zones.data?.zones ?? []} editable={editable} />
+
       <Zones zones={zones.data?.zones ?? []} editable={editable} />
     </div>
+  );
+}
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const daysText = (days: number[]) => (days.length === 7 ? 'every day' : days.map((d) => DAYS[d]).join(', '));
+const todayIndia = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+
+/** Rider pay → bonuses (migration 0059): peak-hour and daily-target rules. Paused, never deleted. */
+function RiderBonuses({ zones, editable }: { zones: DeliveryZone[]; editable: boolean }) {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const rules = useQuery({ queryKey: ['admin-rider-incentives'], queryFn: () => adminApi.riderIncentives() });
+  const blank = { kind: 'peak' as 'peak' | 'daily_target', name: '', amount: '', startTime: '19:00', endTime: '22:00', target: '10', days: [0, 1, 2, 3, 4, 5, 6], zoneId: '', startsOn: todayIndia(), endsOn: '' };
+  const [form, setForm] = useState(blank);
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin-rider-incentives'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-log'] });
+  };
+  const create = useMutation({
+    mutationFn: () => adminApi.createRiderIncentive({
+      kind: form.kind, name: form.name.trim(), amountPaise: toPaise(form.amount) ?? 0, daysOfWeek: form.days,
+      ...(form.kind === 'peak' ? { startTime: form.startTime, endTime: form.endTime } : { targetDeliveries: Number(form.target) }),
+      zoneId: form.zoneId || null, startsOn: form.startsOn, endsOn: form.endsOn || null,
+    }),
+    onSuccess: () => { refresh(); setForm(blank); showToast('Bonus added. It counts from the next delivery.', 'success'); },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+  });
+  const toggle = useMutation({
+    mutationFn: (rule: RiderIncentive) => adminApi.updateRiderIncentive(rule.id, { isActive: !rule.isActive }),
+    onSuccess: ({ rule }) => { refresh(); showToast(rule.isActive ? 'Bonus is on.' : 'Bonus paused. Bonuses already earned stay.', 'success'); },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+  });
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [key]: e.target.value });
+  const toggleDay = (d: number) => setForm({ ...form, days: form.days.includes(d) ? form.days.filter((x) => x !== d) : [...form.days, d].sort() });
+  const list = rules.data?.rules ?? [];
+
+  return (
+    <section className="card stack">
+      <h2 className="admin-section-title">Rider bonuses</h2>
+      <p className="tiny">
+        Extra pay for CPSE riders, on top of the per-delivery pay above. Times are India time. A peak bonus is paid for each delivery
+        finished inside its hours; a daily target is paid once a day when a rider reaches it. Changing or pausing a bonus never changes
+        what riders already earned.
+      </p>
+      {rules.isLoading ? <Spinner /> : rules.error ? <ErrorState error={rules.error} onRetry={() => rules.refetch()} /> : rules.data && !rules.data.available ? (
+        <p className="tiny" role="status">Bonuses need database update 0059. They appear here once it is applied.</p>
+      ) : list.length === 0 ? <p className="tiny">No bonuses yet.</p> : (
+        <div className="table-container table-scroll">
+          <table className="table">
+            <thead><tr><th>Bonus</th><th>Pays</th><th>When</th><th>Where</th><th>Dates</th><th>On</th></tr></thead>
+            <tbody>
+              {list.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.name}</td>
+                  <td className="numeric">{formatPaise(r.amountPaise)}{r.kind === 'peak' ? ' each' : ''}</td>
+                  <td>{r.kind === 'peak' ? `${r.startTime}–${r.endTime}` : `${r.targetDeliveries} deliveries`}, {daysText(r.daysOfWeek)}</td>
+                  <td>{r.zone?.name ?? 'All areas'}</td>
+                  <td>{r.startsOn}{r.endsOn ? ` to ${r.endsOn}` : ' onwards'}</td>
+                  <td>
+                    <label className="switch">
+                      <input type="checkbox" className="switch-input" aria-label={`${r.name} on`} checked={r.isActive} disabled={!editable || toggle.isPending} onChange={() => toggle.mutate(r)} />
+                      <span className="switch-slider" />
+                    </label>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {editable && rules.data?.available && (
+        <form className="stack" onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }}>
+          <div className="rewards-grid">
+            <div className="input-wrapper">
+              <label className="input-label" htmlFor="rb-kind">Kind</label>
+              <select id="rb-kind" className="input-field" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as 'peak' | 'daily_target' })}>
+                <option value="peak">Peak hours: extra per delivery</option>
+                <option value="daily_target">Daily target: once a day</option>
+              </select>
+            </div>
+            <div className="input-wrapper"><label className="input-label" htmlFor="rb-name">Name riders see</label><input id="rb-name" className="input-field" value={form.name} onChange={set('name')} required minLength={2} maxLength={80} placeholder={form.kind === 'peak' ? 'Evening rush' : '10 deliveries a day'} /></div>
+            <div className="input-wrapper"><label className="input-label" htmlFor="rb-amount">Bonus (₹)</label><input id="rb-amount" className="input-field" type="number" min={0.01} max={1000} step="0.01" value={form.amount} onChange={set('amount')} required /></div>
+            {form.kind === 'peak' ? (
+              <>
+                <div className="input-wrapper"><label className="input-label" htmlFor="rb-start">From</label><input id="rb-start" className="input-field" type="time" value={form.startTime} onChange={set('startTime')} required /></div>
+                <div className="input-wrapper"><label className="input-label" htmlFor="rb-end">Until</label><input id="rb-end" className="input-field" type="time" value={form.endTime} onChange={set('endTime')} required /><span className="tiny">Same day; no overnight hours.</span></div>
+              </>
+            ) : (
+              <div className="input-wrapper"><label className="input-label" htmlFor="rb-target">Deliveries in a day</label><input id="rb-target" className="input-field" type="number" min={1} max={100} value={form.target} onChange={set('target')} required /></div>
+            )}
+            <div className="input-wrapper">
+              <label className="input-label" htmlFor="rb-zone">Area</label>
+              <select id="rb-zone" className="input-field" value={form.zoneId} onChange={set('zoneId')}>
+                <option value="">All areas</option>
+                {zones.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+              </select>
+              <span className="tiny">Counts deliveries picked up in the zone.</span>
+            </div>
+            <div className="input-wrapper"><label className="input-label" htmlFor="rb-from">Starts</label><input id="rb-from" className="input-field" type="date" value={form.startsOn} onChange={set('startsOn')} required /></div>
+            <div className="input-wrapper"><label className="input-label" htmlFor="rb-to">Ends (optional)</label><input id="rb-to" className="input-field" type="date" value={form.endsOn} min={form.startsOn} onChange={set('endsOn')} /></div>
+          </div>
+          <fieldset className="stack" style={{ border: 0, padding: 0, margin: 0 }}>
+            <legend className="input-label">Days</legend>
+            <div style={{ display: 'flex', gap: 'var(--space-2, 8px)', flexWrap: 'wrap' }}>
+              {DAYS.map((label, d) => (
+                <label key={label} className="tiny" style={{ display: 'flex', alignItems: 'center', gap: 4, minHeight: 32 }}>
+                  <input type="checkbox" checked={form.days.includes(d)} onChange={() => toggleDay(d)} /> {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div><button type="submit" className="btn btn-secondary" disabled={create.isPending || form.days.length === 0}>Add bonus</button></div>
+        </form>
+      )}
+    </section>
   );
 }
 
@@ -410,6 +530,7 @@ function RiderModal({ id, can, onClose }: { id: string; can: Can; onClose: () =>
   const detail = useQuery({ queryKey: ['admin-rider', id], queryFn: () => adminApi.rider(id) });
   const [reason, setReason] = useState('');
   const [reference, setReference] = useState('');
+  const [fix, setFix] = useState({ amount: '', note: '', key: crypto.randomUUID() });
   const refresh = (data: unknown) => {
     queryClient.setQueryData(['admin-rider', id], data);
     for (const k of ['admin-riders', 'admin-delivery-summary', 'admin-log']) queryClient.invalidateQueries({ queryKey: [k] });
@@ -424,6 +545,12 @@ function RiderModal({ id, can, onClose }: { id: string; can: Can; onClose: () =>
     onSuccess: (d) => { refresh(d); setReference(''); showToast('Payout recorded.', 'success'); },
     onError: (e) => showToast(errorMessage(e), 'error'),
   });
+  const correction = useMutation({
+    mutationFn: () => adminApi.adjustRiderEarnings(id, { amountPaise: toPaise(fix.amount) ?? 0, note: fix.note.trim(), key: fix.key }),
+    onSuccess: (d) => { refresh(d); setFix({ amount: '', note: '', key: crypto.randomUUID() }); showToast('Correction added to the rider’s pay.', 'success'); },
+    onError: (e) => showToast(errorMessage(e), 'error'),
+  });
+  const fixOk = (toPaise(fix.amount) ?? 0) !== 0 && fix.note.trim().length >= 3;
   const openDoc = async (docId: string) => {
     try {
       const { url } = await adminApi.riderDocumentUrl(id, docId);
@@ -492,6 +619,23 @@ function RiderModal({ id, can, onClose }: { id: string; can: Can; onClose: () =>
             <ul className="tiny" style={{ margin: 0 }}>
               {d.earnings.payouts.map((p) => <li key={p.id}>{formatDateTime(p.at)} · {formatPaise(p.amountPaise)} for {p.earningsCount} trips · ref {p.reference}</li>)}
             </ul>
+          )}
+          {can('payouts.manage') && (
+            <details>
+              <summary className="tiny">Correct this rider’s pay</summary>
+              <form className="filters-bar" onSubmit={(e: FormEvent) => { e.preventDefault(); if (fixOk) correction.mutate(); }}>
+                <div className="input-wrapper">
+                  <label className="input-label" htmlFor="rd-fix-amount">Amount (₹, minus to take back)</label>
+                  <input id="rd-fix-amount" className="input-field" type="number" step="0.01" value={fix.amount} onChange={(e) => setFix({ ...fix, amount: e.target.value })} style={{ maxWidth: 140 }} />
+                </div>
+                <div className="input-wrapper" style={{ flex: 1 }}>
+                  <label className="input-label" htmlFor="rd-fix-note">Reason (the rider sees it)</label>
+                  <input id="rd-fix-note" className="input-field" value={fix.note} maxLength={300} onChange={(e) => setFix({ ...fix, note: e.target.value })} />
+                </div>
+                <button type="submit" className="btn btn-secondary" disabled={!fixOk || correction.isPending}>Add correction</button>
+              </form>
+              <p className="tiny">Pay lines are never edited; a correction is a new line, counted in the next payout.</p>
+            </details>
           )}
         </div>
       )}

@@ -155,6 +155,8 @@ refused for a reason the customer can act on":
 | `VARIANT_REQUIRED` | Added a product that has several options without saying which |
 | `PAYMENT_METHOD_UNAVAILABLE` | The store does not take that payment method. `details.accepts` says what it does take |
 | `WRONG_OTP` | The pickup or drop code the rider entered is wrong |
+| `PROOF_PHOTO_REQUIRED` | Admins require a proof-of-delivery photo; the rider has not taken one yet |
+| `PHOTO_INVALID` | The proof-of-delivery upload is not a JPEG, PNG or WebP photo |
 | `STORE_LOCATION_MISSING` | Delivery asked for a shop with no map location |
 | `INVALID_DELIVERY_SETTINGS` | Delivery settings outside their limits |
 | `INVALID_COUPON` | Coupon details that do not fit together |
@@ -489,7 +491,7 @@ customers and leaves its products listed under "all".
 |---|---|
 | `GET /merchant/stores/:storeId/categories` | Bearer, merchant. `{ categories }` — inactive ones too, in sort order, each with `productCount`. |
 | `POST /merchant/stores/:storeId/categories` | Bearer, merchant. `{ name, description? }` → **201** `{ category }`. Name 1–100 characters, unique in the store ignoring case (**409 `CATEGORY_NAME_TAKEN`**). Added at the end of the order. |
-| `PATCH /merchant/stores/:storeId/categories/:categoryId` | Bearer, merchant. `{ name?, description? }` → `{ category }`. |
+| `PATCH /merchant/stores/:storeId/categories/:categoryId` | Bearer, merchant. `{ name?, description?, coinsExcluded? }` → `{ category }`. `coinsExcluded: true`: customers cannot pay for this category's products with CPSE coins (migration 0058); categories carry `coinsExcluded`. |
 | `POST /merchant/stores/:storeId/categories/:categoryId/activate` | Bearer, merchant. No body → `{ category }`. |
 | `POST /merchant/stores/:storeId/categories/:categoryId/deactivate` | Bearer, merchant. No body → `{ category }`. |
 
@@ -509,7 +511,7 @@ Deactivate to hide it for a while instead.
 | `GET /merchant/stores/:storeId/products` | Bearer, merchant. `?search=&categoryId=&isActive=&lowStock=&page=&limit=` → `{ products }` with pagination `meta`. Inactive products included unless `isActive=true`. `lowStock=true`: some active variant can sell no more than the product's `lowStockThreshold`. |
 | `POST /merchant/stores/:storeId/products` | Bearer, merchant. The body below → **201** `{ product }`. One transaction: product, variants, opening stock and images, or nothing. |
 | `GET /merchant/stores/:storeId/products/:productId` | Bearer, merchant. `{ product }` |
-| `PATCH /merchant/stores/:storeId/products/:productId` | Bearer, merchant. `{ name?, description?, categoryId?, unit?, taxPercent?, trackInventory?, lowStockThreshold?, images? }` → `{ product }`. `categoryId: null` uncategorises; `images` replaces the list. |
+| `PATCH /merchant/stores/:storeId/products/:productId` | Bearer, merchant. `{ name?, description?, categoryId?, unit?, taxPercent?, trackInventory?, lowStockThreshold?, coinsExcluded?, images? }` → `{ product }`. `categoryId: null` uncategorises; `images` replaces the list. `coinsExcluded: true`: customers cannot pay for it with CPSE coins (migration 0058); products carry `coinsExcluded`. |
 | `POST /merchant/stores/:storeId/products/:productId/activate` | Bearer, merchant. No body → `{ product }`. |
 | `DELETE /merchant/stores/:storeId/products/:productId` | Bearer, merchant. No body → 204. Archives the product: gone from the merchant's lists, the store and carts; a 404 from then on. Order and stock history keep it. |
 | `POST /merchant/stores/:storeId/products/:productId/deactivate` | Bearer, merchant. No body → `{ product }`. Customers still see it, unavailable. |
@@ -968,10 +970,17 @@ The customer order (`GET /orders/:id`) carries `coins: { earned, reversed, used?
 **Spending coins at checkout (migration 0052).** `POST /checkout/quote`,
 `POST /orders`, `POST /checkout/group/quote` and `POST /orders/group` (per
 shop) take `redeemCoins`. Every quote carries `coins: { availableCoins,
-maxRedeemableCoins, coinValuePaise, coinsUsed, discountPaise, canUse, reason }`
+maxRedeemableCoins, coinValuePaise, coinsUsed, discountPaise, canUse, reason,
+excludedItemIds, eligibleValuePaise }`
 (`reason`: `programme_off`, `suspended`, `shop_not_participating`,
-`shop_type_excluded`, `not_with_coupons`, `below_min_order`, `no_coins`,
-`below_min_redeem`, `unavailable`). The discount is `coins × coinValuePaise`
+`shop_type_excluded`, `not_with_coupons`, `below_min_order`, `items_excluded`,
+`no_coins`, `below_min_redeem`, `unavailable`). **Items that can't take coins
+(migration 0058):** a line whose product, or the product's category, has
+`coinsExcluded` is listed in `excludedItemIds`; `eligibleValuePaise` is what the
+other lines have left after any coupon and points, and `maxRedeemPercent` applies
+to it. The coin discount is spread only over those lines (so an excluded line's
+discount and tax are untouched); a cart of only excluded lines gets
+`items_excluded`. The discount is `coins × coinValuePaise`
 on the items after any coupon and shop points, at most the tightest of: what
 the wallet holds, `maxRedeemPercent` of the items, `maxRedeemCoinsPerOrder`,
 `maxRedeemPaisePerOrder`; at least `minRedeemCoins`; only from
@@ -1412,10 +1421,12 @@ called off) is separate from the customer's delivery fee.
 
 | | |
 |---|---|
-| `GET /merchant/stores/:storeId/orders/:orderId/delivery` | Bearer, merchant. `{ delivery \| null, canRequest, deliveryOn }`. `delivery`: `{ id, orderId, storeId, status, statusLabel, provider, providerLabel, distanceKm, failureReason, cancelReason, bookingRef, pickupOtp (until pickup), rider: { id, name, phone, vehicleType, vehicleNumber } \| null, providerCostPaise, timeline: [{ status, label, source, note, at }], createdAt, assignedAt, pickedUpAt, deliveredAt }`. |
+| `GET /merchant/stores/:storeId/orders/:orderId/delivery` | Bearer, merchant. `{ delivery \| null, canRequest, deliveryOn }`. `delivery`: `{ id, orderId, storeId, status, statusLabel, provider, providerLabel, distanceKm, failureReason, cancelReason, bookingRef, pickupOtp (until pickup), rider: { id, name, phone, vehicleType, vehicleNumber } \| null, providerCostPaise, timeline: [{ status, label, source, note, at }], createdAt, assignedAt, pickedUpAt, deliveredAt, proofPhoto: { takenAt } \| null }`. The customer and admin views share `proofPhoto`. |
 | `POST /merchant/stores/:storeId/orders/:orderId/delivery` | Bearer, merchant. No body. Accepted / preparing / out-for-delivery delivery orders. Idempotent: an open request is returned as it is. `{ delivery }`. Off: **409 `DELIVERY_OFF`**; no shop location: **422 `STORE_LOCATION_MISSING`**. Nothing available ends `failed` with `failureReason`; ask again later. |
+| `GET /merchant/stores/:storeId/orders/:orderId/delivery/proof-photo` | Bearer, merchant, own store's order only. `{ url, expiresInSeconds }`; **404** when there is no photo. |
 | `POST /merchant/stores/:storeId/orders/:orderId/delivery/cancel` | Bearer, merchant. `{ reason }`. Before pickup only (**409** after). A rider who had accepted is paid `riderCancelPaise`. |
 | `GET /orders/:orderId/delivery` | Bearer, customer. `{ delivery \| null }`: the shared fields plus `dropOtp` (while a rider has it) and `rider: { name (first name), phone (masked), vehicleType }`. |
+| `GET /orders/:orderId/delivery/proof-photo` | Bearer, customer, own order only (else **404**). `{ url, expiresInSeconds }`: a short-lived link to the rider's photo at the door; **404** when there is none. |
 | `POST /delivery/webhooks/:provider` | Public; `rapido` or `uber_direct`. Signed by the partner (mock: `x-cpse-signature`, HMAC-SHA256 of the raw body with `DELIVERY_WEBHOOK_SECRET`). Stored once per event id (a repeat answers `{ received: true, duplicate: true }`); a bad signature is stored and refused **401**. Statuses never move backwards. |
 | `POST /rider/auth/register` | Public. `{ email, password, fullName, phone, vehicleType: bicycle\|scooter\|motorbike\|car, vehicleNumber? }` → **201** `{ rider, session, emailConfirmationRequired }`. Starts `applied`. |
 | `POST /rider/auth/login` | Public. `{ email, password }` → `{ rider, session, roles: ['rider'] }`. Not a rider (or a shop account): **403 `NOT_A_RIDER`**. |
@@ -1430,10 +1441,11 @@ called off) is separate from the customer's delivery fee.
 | `GET /rider/deliveries` | Bearer, rider. `?scope=active\|history`. Paged. `{ deliveries }` (rider view). |
 | `GET /rider/deliveries/:requestId` | Bearer, rider. Their own only. `{ delivery }`. |
 | `POST /rider/deliveries/:requestId/picked-up` | Bearer, rider. `{ otp }` (the shop's pickup code). Wrong: **422 `WRONG_OTP`**. Moves the order out for delivery. |
-| `POST /rider/deliveries/:requestId/delivered` | Bearer, rider. `{ otp }` (the customer's code). Completes the order and records the rider's pay. |
+| `POST /rider/deliveries/:requestId/proof-photo` | Bearer, rider, own delivery. Multipart, one field `file` (JPEG, PNG or WebP, at most 5 MB; else **422 `PHOTO_INVALID`** / **413**). After pickup and before delivery only (**409** otherwise). Re-encoded without metadata into private storage; a retake replaces the earlier photo. **201** `{ delivery }` with `proofPhoto: { takenAt }`. |
+| `POST /rider/deliveries/:requestId/delivered` | Bearer, rider. `{ otp }` (the customer's code). Completes the order and records the rider's pay. While `proofPhotoRequired` is on and there is no photo: **422 `PROOF_PHOTO_REQUIRED`**, checked before the code (no attempt used); the database refuses it too. |
 | `POST /rider/deliveries/:requestId/cannot-deliver` | Bearer, rider. `{ reason }`. Before pickup: released to the next rider. After pickup: the delivery fails and the shop decides; the rider gets `riderCancelPaise`. |
 | `GET /rider/earnings` | Bearer, rider. Paged. `{ summary: { unpaidPaise, paidPaise, todayPaise, deliveries }, earnings: [{ id, deliveryId, kind: delivery\|cancellation, amountPaise, distanceKm, paid, at }], payouts: [{ id, amountPaise, earningsCount, reference, note, at }] }`. |
-| `GET /admin/delivery/settings` | Bearer, admin (`delivery.view`). `{ settings: { isActive, selection, offerTimeoutSeconds, maxOfferAttempts, searchRadiusKm, avgSpeedKmph, riderBasePaise, riderPerKmPaise, riderCancelPaise, updatedAt } }`. Starts **off**. |
+| `GET /admin/delivery/settings` | Bearer, admin (`delivery.view`). `{ settings: { isActive, selection, offerTimeoutSeconds, maxOfferAttempts, searchRadiusKm, avgSpeedKmph, riderBasePaise, riderPerKmPaise, riderCancelPaise, proofPhotoRequired, updatedAt } }`. Starts **off**; `proofPhotoRequired` (migration 0058) starts off. |
 | `PUT /admin/delivery/settings` | Bearer, admin (`delivery.manage`). Any of those fields. Logged with from/to. |
 | `GET /admin/delivery/summary` | Bearer, admin (`delivery.view`). `{ summary: { lastSevenDays: { total, byStatus, byProvider: { [code]: { total, delivered, failed, cancelled } } }, open, riders: { applied, approved, online } } }`. |
 | `GET /admin/delivery/providers` | Bearer, admin (`delivery.view`). `{ providers: [{ code, name, isEnabled, priority, maxCostPaise, maxEtaMinutes }] }`. |
@@ -1442,6 +1454,7 @@ called off) is separate from the customer's delivery fee.
 | `POST /admin/delivery/zones` | Bearer, admin (`delivery.manage`). `{ name, city?, centreLat, centreLng, radiusKm, isActive? }` → **201** `{ zone }`. |
 | `PUT /admin/delivery/zones/:zoneId` | Bearer, admin (`delivery.manage`). Same body → `{ zone }`. |
 | `GET /admin/delivery/requests` | Bearer, admin (`delivery.view`). `?status=open\|<status>`. Paged. `{ deliveries: [{ …, storeName, orderNumber }] }` (no codes). |
+| `GET /admin/delivery/requests/:requestId/proof-photo` | Bearer, admin (`delivery.view`). `{ url, expiresInSeconds }`; **404** when there is no photo. |
 | `GET /admin/delivery/requests/:requestId` | Bearer, admin (`delivery.view`). `{ delivery, quotes: [{ provider, providerLabel, serviceable, pricePaise, etaMinutes, reason, chosen, at }], offers: [{ id, rider: { id, name }, status, distanceKm, offeredAt, respondedAt, by }] }`. |
 | `POST /admin/delivery/requests/:requestId/assign` | Bearer, admin (`delivery.manage`). `{ riderId }`: assigns an approved, free rider directly (still `requested`/`searching`). Logged. |
 | `POST /admin/delivery/requests/:requestId/cancel` | Bearer, admin (`delivery.manage`). `{ reason }`. Logged. |

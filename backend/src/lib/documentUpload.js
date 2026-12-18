@@ -99,6 +99,42 @@ export async function storeDocument(file, folder) {
   };
 }
 
+const PROOF_PHOTO_MAX_SIDE = 1600;
+
+const invalidPhoto = () =>
+  unprocessable('PHOTO_INVALID', 'Upload a JPEG, PNG or WebP photo.', {
+    issues: [{ source: 'body', field: 'file', message: 'That file is not a supported photo.' }],
+  });
+
+/**
+ * Stores a proof-of-delivery photo (migration 0058) in the same private
+ * bucket. Photos only, re-encoded (location and other metadata dropped) and
+ * kept smaller than verification documents: the parcel at a door, not a page
+ * of print. Returns what the delivery row needs.
+ */
+export async function storeProofPhoto(file, folder) {
+  if (!sniffImageType(file.buffer)) throw invalidPhoto();
+  let body;
+  try {
+    body = await sharp(file.buffer, { limitInputPixels: 80_000_000 })
+      .rotate()
+      .resize({ width: PROOF_PHOTO_MAX_SIDE, height: PROOF_PHOTO_MAX_SIDE, fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 80 })
+      .toBuffer();
+  } catch {
+    throw invalidPhoto();
+  }
+  const path = `${folder}/${randomUUID()}.webp`;
+  const { error } = await supabaseAdmin.storage
+    .from(KYC_BUCKET)
+    .upload(path, body, { contentType: 'image/webp', upsert: false, cacheControl: 'no-store' });
+  if (error) {
+    logger.error('proof-of-delivery photo upload failed', { message: error.message });
+    throw internal('Could not save the photo.');
+  }
+  return { storagePath: path, mimeType: 'image/webp', sizeBytes: body.length, sha256: createHash('sha256').update(body).digest('hex') };
+}
+
 /** A link that works for a few minutes, for the owner or a reviewer only. */
 export async function signedDocumentUrl(storagePath) {
   const { data, error } = await supabaseAdmin.storage.from(KYC_BUCKET).createSignedUrl(storagePath, SIGNED_URL_SECONDS);

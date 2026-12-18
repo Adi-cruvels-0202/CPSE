@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { supabaseAdmin } from '../../lib/supabase.js';
 import { AppError, conflict, internal, notFound, unprocessable, unauthorized } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
+import { storeProofPhoto, signedDocumentUrl, removeDocument } from '../../lib/documentUpload.js';
 import { distanceKm, mapsLink, travelMinutes } from '../../lib/geo.js';
 import { transitionOrder } from '../orders/order.service.js';
 import { emitToStore } from '../notifications/merchantNotification.service.js';
@@ -63,6 +64,7 @@ export const toSettings = (row) => ({
   riderBasePaise: row.rider_base_paise,
   riderPerKmPaise: row.rider_per_km_paise,
   riderCancelPaise: row.rider_cancel_paise,
+  proofPhotoRequired: Boolean(row.proof_photo_required),
   updatedAt: row.updated_at,
 });
 
@@ -129,6 +131,9 @@ function base(row) {
     assignedAt: row.assigned_at ?? null,
     pickedUpAt: row.picked_up_at ?? null,
     deliveredAt: row.delivered_at ?? null,
+    // Proof-of-delivery photo (migration 0058): when it was taken; the image
+    // itself is only ever handed out as a short-lived link.
+    proofPhoto: row.proof_photo_at ? { takenAt: row.proof_photo_at } : null,
   };
 }
 
@@ -184,6 +189,10 @@ async function setStatus(row, to, source, { note = null, providerStatus = null, 
     .eq('status', row.status)
     .select('*')
     .maybeSingle();
+  // The database's backstop (migration 0058): the setting was switched on a moment ago.
+  if (error?.code === '23514' && to === 'delivered') {
+    throw unprocessable('PROOF_PHOTO_REQUIRED', 'Take a photo of the parcel at the door before entering the code.');
+  }
   fail(error, 'Could not update the delivery.');
   if (!data) return null;
   await history(row.id, row.status, to, source, { note, providerStatus });
@@ -556,13 +565,42 @@ export async function pickedUp(rider, requestId, { otp: given }) {
   return moved;
 }
 
+/**
+ * The rider's photo of the parcel at the door (migration 0058), taken before
+ * the customer's code. A retake replaces the earlier photo.
+ */
+export async function uploadProofPhoto(rider, requestId, file) {
+  const row = await riderRequest(rider, requestId);
+  if (!['picked_up', 'in_transit'].includes(row.status)) throw conflict('Take the photo at the door, after pickup.');
+  const stored = await storeProofPhoto(file, `deliveries/${row.id}`);
+  const { data, error } = await supabaseAdmin
+    .from('delivery_requests')
+    .update({
+      proof_photo_path: stored.storagePath, proof_photo_mime: stored.mimeType, proof_photo_bytes: stored.sizeBytes,
+      proof_photo_sha256: stored.sha256, proof_photo_at: new Date().toISOString(),
+    })
+    .eq('id', row.id).eq('rider_id', rider.id).in('status', ['picked_up', 'in_transit'])
+    .select('*').maybeSingle();
+  if (error || !data) {
+    await removeDocument(stored.storagePath);
+    fail(error, 'Could not save the photo.');
+    throw conflict('The delivery changed. Refresh and try again.');
+  }
+  if (row.proof_photo_path && row.proof_photo_path !== stored.storagePath) await removeDocument(row.proof_photo_path);
+  return data;
+}
+
 export async function delivered(rider, requestId, { otp: given }) {
   const row = await riderRequest(rider, requestId);
   if (!['picked_up', 'in_transit'].includes(row.status)) throw conflict('Pick the order up first.');
+  const s = await settings();
+  // Before the code, so a missing photo never uses up a code attempt.
+  if (s.proofPhotoRequired && !row.proof_photo_path) {
+    throw unprocessable('PROOF_PHOTO_REQUIRED', 'Take a photo of the parcel at the door before entering the code.');
+  }
   await checkOtp(row, given, 'drop_otp');
   const moved = await setStatus(row, 'delivered', 'rider');
   if (!moved) throw conflict('The delivery changed. Refresh and try again.');
-  const s = await settings();
   await addEarning(moved, rider.id, 'delivery', riderPay(num(moved.distance_km), s));
   return moved;
 }
@@ -658,6 +696,31 @@ export async function merchantDelivery(store, orderId) {
   };
 }
 
+/** A short-lived link to a delivery's photo, or 404 when it has none. */
+async function photoLink(row) {
+  if (!row?.proof_photo_path) throw notFound('Photo');
+  return signedDocumentUrl(row.proof_photo_path);
+}
+
+/** `GET …/orders/:orderId/delivery/proof-photo` — the shop's own order only. */
+export async function merchantProofPhoto(store, orderId) {
+  const { data: order } = await supabaseAdmin.from('orders').select('id').eq('id', orderId).eq('store_id', store.id).maybeSingle();
+  if (!order) throw notFound('Order');
+  return photoLink(await latestRequestFor(orderId));
+}
+
+/** `GET /orders/:orderId/delivery/proof-photo` — the customer's own order only. */
+export async function customerProofPhoto(customerId, orderId) {
+  const { data: order } = await supabaseAdmin.from('orders').select('id').eq('id', orderId).eq('customer_id', customerId).maybeSingle();
+  if (!order) throw notFound('Order');
+  return photoLink(await latestRequestFor(orderId));
+}
+
+/** `GET /admin/delivery/requests/:requestId/proof-photo` */
+export async function adminProofPhoto(requestId) {
+  return photoLink(await requestRow(requestId));
+}
+
 export async function customerDelivery(customerId, orderId) {
   const { data: order } = await supabaseAdmin.from('orders').select('id, fulfilment_mode').eq('id', orderId).eq('customer_id', customerId).maybeSingle();
   if (!order) throw notFound('Order');
@@ -688,6 +751,7 @@ export async function riderView(row) {
     // Cash to collect at the door, if the customer pays on delivery.
     collectCashPaise: order?.payment_method === 'cash' && order?.payment_status !== 'paid' ? order?.total_paise ?? null : null,
     payPaise: riderPay(num(row.distance_km), s),
+    proofPhotoRequired: s.proofPhotoRequired,
   };
 }
 

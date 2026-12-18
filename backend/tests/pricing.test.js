@@ -8,6 +8,8 @@ import {
   meetsMinimumOrder,
   formatPaise,
   pricePerKgPaise,
+  discountShares,
+  allocateDiscount,
 } from '../src/lib/pricing.js';
 
 /** Checklist 5.9 — the totals maths, tested without a database in the way. */
@@ -182,5 +184,37 @@ describe('price per kilogram (roadmap §4 P1 units)', () => {
     expect(pricePerKgPaise(5000, 12.5, 'kg')).toBeNull();
     expect(pricePerKgPaise(5000, 1000, 'l')).toBeNull();
     expect(pricePerKgPaise(5000, 500, 'ml')).toBeNull();
+  });
+});
+
+describe('discountShares (migration 0058: coins only on allowed items)', () => {
+  const lines = [{ id: 'rice', lineSubtotalPaise: 60000 }, { id: 'cig', lineSubtotalPaise: 40000 }];
+  const riceOnly = (coupon) => (line, i) => (line.id === 'cig' ? 0 : line.lineSubtotalPaise - coupon[i]);
+
+  it('splits a coupon over every line and coins only over the allowed ones', () => {
+    const coupon = discountShares(lines, 10000);
+    expect(coupon).toEqual([6000, 4000]);
+    expect(discountShares(lines, 25000, riceOnly(coupon))).toEqual([25000, 0]);
+  });
+
+  it('never gives a line more than its weight, and caps at the total', () => {
+    const coupon = discountShares(lines, 10000);
+    expect(discountShares(lines, 99999, riceOnly(coupon))).toEqual([54000, 0]);
+    expect(discountShares(lines, 0)).toEqual([0, 0]);
+    expect(discountShares(lines, 500, () => 0)).toEqual([0, 0]);
+  });
+
+  it('adds up to the discount exactly, rounding paise to lines with room', () => {
+    const three = [{ lineSubtotalPaise: 1 }, { lineSubtotalPaise: 1 }, { lineSubtotalPaise: 1 }];
+    expect(discountShares(three, 2)).toEqual([0, 1, 1]);
+    const odd = [{ lineSubtotalPaise: 333 }, { lineSubtotalPaise: 333 }, { lineSubtotalPaise: 334 }];
+    const shares = discountShares(odd, 100);
+    expect(shares.reduce((a, b) => a + b, 0)).toBe(100);
+    shares.forEach((share, i) => expect(share).toBeLessThanOrEqual(odd[i].lineSubtotalPaise));
+  });
+
+  it('allocateDiscount keeps charging tax after each line\'s share', () => {
+    const [line] = allocateDiscount([{ lineSubtotalPaise: 10000, taxPercent: 5 }], 2000);
+    expect(line).toMatchObject({ discountPaise: 2000, taxPaise: 400, lineTotalPaise: 10400 });
   });
 });

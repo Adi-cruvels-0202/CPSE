@@ -263,14 +263,55 @@ export async function coinsForCheckout(customerId, store, options) {
   } catch (error) {
     logger.warn('could not work out coins for checkout', { storeId: store.id, reason: error?.message ?? String(error) });
     const blockers = options?.requestedCoins > 0 ? [{ code: 'COINS_UNAVAILABLE', message: 'CPSE coins cannot be used right now. Try again, or check out without them.' }] : [];
-    return { coins: { coinValuePaise: 0, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: 'unavailable' }, blockers };
+    return { coins: { coinValuePaise: 0, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: 'unavailable', excludedItemIds: [], eligibleValuePaise: 0 }, blockers };
   }
 }
 
-async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, itemValuePaise, couponApplied = false, couponBlocksCoins = false, alreadyUsedCoins = 0 }) {
+/**
+ * The cart lines whose product, or the product's category, the shop marked
+ * "no CPSE coins" (migration 0058). Returns their line ids.
+ */
+const MISSING_COLUMN = new Set(['42703', 'PGRST204']);
+
+async function coinExcludedLineIds(storeId, lines) {
+  const productIds = [...new Set(lines.map((line) => line.productId).filter(Boolean))];
+  if (productIds.length === 0) return [];
+  const { data: products, error } = await supabaseAdmin
+    .from('products').select('id, category_id, coins_excluded').eq('store_id', storeId).in('id', productIds);
+  // Before migration 0058 the column does not exist: then nothing is excluded.
+  if (error && MISSING_COLUMN.has(error.code)) {
+    logger.warn('coins_excluded is missing; apply migration 0058 so shops can keep items out of coin payments');
+    return [];
+  }
+  if (error) throw new Error(`could not load products for coin limits: ${error.message}`);
+  const categoryIds = [...new Set((products ?? []).map((p) => p.category_id).filter(Boolean))];
+  let excludedCategories = new Set();
+  if (categoryIds.length) {
+    const { data: categories, error: categoryError } = await supabaseAdmin
+      .from('categories').select('id').eq('store_id', storeId).eq('coins_excluded', true).in('id', categoryIds);
+    if (categoryError) throw new Error(`could not load categories for coin limits: ${categoryError.message}`);
+    excludedCategories = new Set((categories ?? []).map((c) => c.id));
+  }
+  const excludedProducts = new Set(
+    (products ?? []).filter((p) => p.coins_excluded === true || (p.category_id && excludedCategories.has(p.category_id))).map((p) => p.id),
+  );
+  return lines.filter((line) => excludedProducts.has(line.productId)).map((line) => line.id);
+}
+
+/**
+ * `lines` are the purchasable lines, each with `valuePaise`: its subtotal
+ * after its share of any coupon and shop points. Coins cap on the lines that
+ * may take coins; `itemValuePaise` (all lines) is what the minimum order uses.
+ */
+async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, itemValuePaise, lines, couponApplied = false, couponBlocksCoins = false, alreadyUsedCoins = 0 }) {
+  // Without the lines nothing can be capped correctly: fail loudly (the caller's catch refuses coins).
+  if (!Array.isArray(lines)) throw new Error('coinsForCheckout needs the cart lines');
   const settings = await getSettings();
   const blockers = [];
-  const base = { coinValuePaise: settings.coinValuePaise, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: null };
+  const base = {
+    coinValuePaise: settings.coinValuePaise, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: null,
+    excludedItemIds: [], eligibleValuePaise: 0,
+  };
 
   const off = (reason, message) => {
     if (requestedCoins > 0) blockers.push({ code: 'COINS_UNAVAILABLE', message });
@@ -292,9 +333,19 @@ async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, i
     return off('below_min_order', `CPSE coins can be used on orders of ₹${(settings.minOrderPaiseToRedeem / 100).toLocaleString('en-IN')} or more.`);
   }
 
-  // The tightest of: what the wallet holds, the share of the order, the
-  // per-order coin limit and the per-order rupee limit.
-  const byPercent = Math.floor(Math.floor((itemValuePaise * settings.maxRedeemPercent) / 100) / settings.coinValuePaise);
+  // Items the shop keeps out of coin payments (migration 0058).
+  const excludedItemIds = await coinExcludedLineIds(store.id, lines);
+  const excluded = new Set(excludedItemIds);
+  const eligibleValuePaise = lines.reduce((sum, line) => sum + (excluded.has(line.id) ? 0 : Math.max(line.valuePaise, 0)), 0);
+  base.excludedItemIds = excludedItemIds;
+  base.eligibleValuePaise = eligibleValuePaise;
+  if (lines.length > 0 && eligibleValuePaise <= 0) {
+    return off('items_excluded', 'None of the items in this order can be paid for with CPSE coins.');
+  }
+
+  // The tightest of: what the wallet holds, the share of the items that may
+  // take coins, the per-order coin limit and the per-order rupee limit.
+  const byPercent = Math.floor(Math.floor((eligibleValuePaise * settings.maxRedeemPercent) / 100) / settings.coinValuePaise);
   const byRupees = settings.maxRedeemPaisePerOrder == null ? Infinity : Math.floor(settings.maxRedeemPaisePerOrder / settings.coinValuePaise);
   const byCoins = settings.maxRedeemCoinsPerOrder ?? Infinity;
   const max = Math.max(0, Math.min(available, byPercent, byRupees, byCoins));

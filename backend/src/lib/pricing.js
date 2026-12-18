@@ -94,32 +94,48 @@ export function priceTotals({ lines, store = null, fulfilmentMode = null, discou
 }
 
 /**
- * Spreads an order-level discount (coupon, points) across its lines in
- * proportion to each line's subtotal — the last line takes the rounding
- * remainder, so the shares add up to the discount exactly. Each line's tax is
- * then charged on its price after its share, which is what a discount given
- * before the sale does to the taxable value.
+ * How an order-level discount splits across lines, in proportion to each
+ * line's weight (its subtotal unless `weightOf` says otherwise; a weight of 0
+ * keeps a line out). Shares are rounded down and the few paise left over go to
+ * the last lines that still have room, so the shares add up to the discount
+ * exactly and no line ever gets more than its weight. The discount is capped at
+ * the total weight.
+ */
+export function discountShares(lines, discountPaise, weightOf = (line) => line.lineSubtotalPaise) {
+  const weights = lines.map((line, index) => Math.max(weightOf(line, index) ?? 0, 0));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const discount = Math.min(Math.max(discountPaise, 0), total);
+  if (discount === 0 || total === 0) return lines.map(() => 0);
+
+  const shares = weights.map((weight) => Math.floor((discount * weight) / total));
+  let left = discount - shares.reduce((sum, share) => sum + share, 0);
+  for (let i = lines.length - 1; i >= 0 && left > 0; i -= 1) {
+    const add = Math.min(left, weights[i] - shares[i]);
+    shares[i] += add;
+    left -= add;
+  }
+  return shares;
+}
+
+/**
+ * Applies per-line discount shares: each line's tax is charged on its price
+ * after its share, which is what a discount given before the sale does to the
+ * taxable value.
  *
  * Returns new line objects; `lineTotalPaise` stays price × quantity + tax (the
  * order_items CHECK), and the share is reported as `discountPaise`.
  */
-export function allocateDiscount(lines, discountPaise) {
-  const subtotal = lines.reduce((sum, line) => sum + line.lineSubtotalPaise, 0);
-  const discount = Math.min(Math.max(discountPaise, 0), subtotal);
-  if (discount === 0 || subtotal === 0) {
-    return lines.map((line) => ({ ...line, discountPaise: 0 }));
-  }
-
-  let given = 0;
+export function applyLineDiscounts(lines, shares) {
   return lines.map((line, index) => {
-    const share =
-      index === lines.length - 1
-        ? discount - given
-        : Math.floor((discount * line.lineSubtotalPaise) / subtotal);
-    given += share;
+    const share = shares[index] ?? 0;
     const taxPaise = taxFor(line.lineSubtotalPaise - share, line.taxPercent);
     return { ...line, discountPaise: share, taxPaise, lineTotalPaise: line.lineSubtotalPaise + taxPaise };
   });
+}
+
+/** Spreads an order-level discount (coupon, points) across all its lines. */
+export function allocateDiscount(lines, discountPaise) {
+  return applyLineDiscounts(lines, discountShares(lines, discountPaise));
 }
 
 /**

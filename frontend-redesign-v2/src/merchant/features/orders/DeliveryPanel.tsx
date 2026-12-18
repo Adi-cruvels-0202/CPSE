@@ -5,6 +5,7 @@ import { errorMessage } from '../../api/client';
 import { useToast } from '../../hooks/useToast';
 import { formatDateTime } from '../../components/common/ui';
 import { IconTruck } from '../../components/icons/Icons';
+import { ProofPhoto } from '@/components/cpse/ProofPhoto';
 
 /**
  * CPSE delivery on a delivery order (migration 0054). The shop asks for a
@@ -91,6 +92,7 @@ export function DeliveryPanel({ storeId, orderId, onChanged }: { storeId: string
           )}
           {delivery.status === 'searching' && <p className="tiny">Offering it to the nearest free rider. If nobody takes it, a delivery partner is booked.</p>}
           {delivery.failureReason && ['failed'].includes(delivery.status) && <p className="tiny" role="alert">{delivery.failureReason}</p>}
+          {delivery.proofPhoto && <ProofPhoto className="tiny" takenAt={delivery.proofPhoto.takenAt} load={() => deliveryApi.proofPhoto(storeId, orderId)} />}
           {delivery.timeline.length > 0 && (
             <ol className="delivery-panel__timeline">
               {delivery.timeline.map((t, i) => <li key={i}>{formatDateTime(t.at)} — {t.label}{t.note ? `: ${t.note}` : ''}</li>)}

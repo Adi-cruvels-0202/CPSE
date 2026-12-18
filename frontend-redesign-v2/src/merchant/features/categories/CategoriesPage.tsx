@@ -318,6 +318,7 @@ function CategoryModal({ storeId, category, onClose, onSaved }: { storeId: strin
   const { showToast } = useToast();
   const [name, setName] = useState(category?.name ?? '');
   const [description, setDescription] = useState(category?.description ?? '');
+  const [coinsExcluded, setCoinsExcluded] = useState(category?.coinsExcluded ?? false);
   const [isSaving, setIsSaving] = useState(false);
 
   const handleSubmit = async (event: FormEvent) => {
@@ -325,8 +326,11 @@ function CategoryModal({ storeId, category, onClose, onSaved }: { storeId: strin
     setIsSaving(true);
     try {
       const body = { name: name.trim(), description: description.trim() || null };
-      if (category) await categoryApi.update(storeId, category.id, body);
-      else await categoryApi.create(storeId, body);
+      if (category) await categoryApi.update(storeId, category.id, { ...body, coinsExcluded });
+      else {
+        const { category: created } = await categoryApi.create(storeId, body);
+        if (coinsExcluded) await categoryApi.update(storeId, created.id, { coinsExcluded });
+      }
       showToast(category ? 'Category saved' : 'Category created', 'success');
       onSaved();
     } catch (err) {
@@ -350,6 +354,11 @@ function CategoryModal({ storeId, category, onClose, onSaved }: { storeId: strin
               <label className="input-label" htmlFor="cat-description">Description</label>
               <textarea id="cat-description" className="input-field textarea-field" maxLength={500} value={description} onChange={(e) => setDescription(e.target.value)} />
             </div>
+            <label className="switch" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+              <input type="checkbox" className="switch-input" checked={coinsExcluded} onChange={(e) => setCoinsExcluded(e.target.checked)} />
+              <span className="switch-slider" />
+              <span style={{ fontSize: 'var(--text-sm)' }}>No CPSE coins: customers can't pay for this category's products with coins</span>
+            </label>
           </div>
           <div className="dialog-footer">
             <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>

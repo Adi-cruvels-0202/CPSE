@@ -181,8 +181,9 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | Item | Spec | Suggested approach | Estimate |
 |---|---|---|---|
 | Campaigns with budgets (double coins, festival, shop-local, region, merchant-sponsored) | §3.8 | `reward_campaigns` (type, multiplier or bonus, region, dates, budget in coins and paise, spent, usage limits, funder); earning and coupon paths check and draw down the budget under a row lock | 6–8 days |
-| Product/category exclusions for coin redemption | §3.5 | Extend `reward_settings` and the redemption check in `create_order_with_coins` | 1–2 days |
-| Proof-of-delivery photo | §1.4 | Rider uploads to private storage at drop; required when admin settings say so | 1–2 days |
+| ~~Product/category exclusions for coin redemption~~ | §3.5 | **Built** (`0058`, `feature/delivery-photo-coin-limits`): shops mark a category or product "No CPSE coins"; checkout caps coins on the other items and spreads the coin discount only over them. Open: removing items from a packed order does not yet give back the coin share (see below) | — |
+| ~~Proof-of-delivery photo~~ | §1.4 | **Built** (`0058`): CPSE riders photograph the parcel at the door (private storage, short-lived links for admin, shop and customer); admins can require it; a finished delivery's photo cannot be changed | — |
+| Coin share when a packed order shrinks | §3.5 | Removing items after packing keeps the whole order discount (0043/0049 adjust paths), so coins can end up on excluded items and no coins go back. Store each line's coin share and return the removed share in a new migration | 1–2 days |
 | Rider incentives and peak-hour pay; configurable max active deliveries | §1.4 | `rider_incentive_rules` with time windows; earnings rows per incentive; setting for max active deliveries | 3–4 days |
 | Delivery reports by zone/region and date range | §1.8 | Extend the admin summary; CSV export | 2 days |
 | Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |

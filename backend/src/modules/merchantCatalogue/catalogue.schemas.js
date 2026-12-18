@@ -30,7 +30,8 @@ const categoryDescription = z.string().trim().max(500).nullish();
 
 export const createCategorySchema = z.object({ name: categoryName, description: categoryDescription }).strict();
 export const updateCategorySchema = nonEmpty(
-  z.object({ name: categoryName.optional(), description: categoryDescription }).strict(),
+  // coinsExcluded: customers cannot pay for this category's products with CPSE coins (migration 0058).
+  z.object({ name: categoryName.optional(), description: categoryDescription, coinsExcluded: z.boolean().optional() }).strict(),
 );
 
 // ── Variants ─────────────────────────────────────────────────────────────────
@@ -152,6 +153,8 @@ export const updateProductSchema = nonEmpty(
       taxPercent: taxPercent.optional(),
       trackInventory: z.boolean().optional(),
       lowStockThreshold: productFields.lowStockThreshold,
+      // Customers cannot pay for this product with CPSE coins (migration 0058).
+      coinsExcluded: z.boolean().optional(),
       // Replaces the whole list; [] removes every image.
       images: productFields.images.optional(),
     })

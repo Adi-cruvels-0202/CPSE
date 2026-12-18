@@ -25,6 +25,8 @@ export interface RiderDelivery {
   id: string; status: string; statusLabel: string; orderNumber: string | null; distanceKm: number | null;
   pickup: Place; drop: Place & { area?: string | null }; collectCashPaise: number | null; payPaise: number;
   createdAt: string; pickedUpAt: string | null; deliveredAt: string | null; failureReason: string | null;
+  /** Proof-of-delivery photo (migration 0058). */
+  proofPhoto: { takenAt: string } | null; proofPhotoRequired: boolean;
 }
 export interface RiderEarnings {
   summary: { unpaidPaise: number; paidPaise: number; todayPaise: number; deliveries: number };
@@ -130,6 +132,11 @@ export const riderApi = {
   decline: (offerId: string) => post<{ declined: boolean }>(`/rider/offers/${offerId}/reject`),
   deliveries: (scope: 'active' | 'history', page = 1) => send<{ deliveries: RiderDelivery[] }>({ method: 'GET', url: '/rider/deliveries', params: { scope, page } }),
   pickedUp: (id: string, otp: string) => post<{ delivery: RiderDelivery }>(`/rider/deliveries/${id}/picked-up`, { otp }),
+  proofPhoto: (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return send<{ delivery: RiderDelivery }>({ method: 'POST', url: `/rider/deliveries/${id}/proof-photo`, form }).then((r) => r.data);
+  },
   delivered: (id: string, otp: string) => post<{ delivery: RiderDelivery }>(`/rider/deliveries/${id}/delivered`, { otp }),
   cannotDeliver: (id: string, reason: string) => post<{ released: boolean; status: string | null }>(`/rider/deliveries/${id}/cannot-deliver`, { reason }),
   earnings: (page = 1) => send<RiderEarnings>({ method: 'GET', url: '/rider/earnings', params: { page } }),

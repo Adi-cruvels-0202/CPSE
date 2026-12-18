@@ -13,6 +13,8 @@ import * as delivery from './delivery.service.js';
 import * as riders from './rider.service.js';
 import * as deliveryAdmin from './deliveryAdmin.service.js';
 import * as incentives from './incentives.service.js';
+import * as reports from './deliveryReports.service.js';
+import { logger } from '../../lib/logger.js';
 
 /**
  * The delivery network (migration 0054).
@@ -324,6 +326,34 @@ adminDeliveryRouter.patch(
       .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one change.' }),
   }),
   respond(async (req) => incentives.updateRule(req.admin, req.params.ruleId, req.body)),
+);
+
+// Reports (spec §1.8): India dates, at most 92 days; zoneId 'none' = outside every zone.
+const reportQuery = z.object({
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'A date like 2026-12-01.'),
+  to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'A date like 2026-12-31.'),
+  provider: z.enum(['own_fleet', 'rapido', 'uber_direct']).optional(),
+  zoneId: z.union([uuid('zone'), z.literal('none')]).optional(),
+}).strict();
+
+adminDeliveryRouter.get(
+  '/reports', ...admin, may('delivery.view'), validate({ query: reportQuery }),
+  respond(async (req) => reports.report(req.query, { money: req.admin.permissions.includes('delivery.reports') })),
+);
+adminDeliveryRouter.get(
+  '/reports/export',
+  ...admin,
+  may('delivery.reports'),
+  validate({ query: reportQuery }),
+  asyncHandler(async (req, res) => {
+    const { csv, count, truncated } = await reports.exportCsv(req.query);
+    // Who took which rows out (no customer details are in the file).
+    logger.info('delivery report exported', { adminId: req.admin.id, ...req.query, rows: count, truncated });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="cpse-deliveries-${req.query.from}-to-${req.query.to}.csv"`);
+    if (truncated) res.setHeader('X-Report-Truncated', 'true');
+    res.send(csv);
+  }),
 );
 
 adminDeliveryRouter.get('/summary', ...admin, may('delivery.view'), respond(async () => deliveryAdmin.summary()));

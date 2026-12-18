@@ -45,7 +45,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Rider earnings: extra incentives, peak-hour incentives | ✅ | `0059`: peak-hour and daily-target bonus rules (zone, days, dates, pause); paid by `post_rider_earnings()` once per delivery / per day; rider sees *Bonuses today*; admins correct pay with signed adjustment lines; a repair job fills in missed pay |
 | Payout cycle | ⚠️ | Payouts are recorded manually (now one locked step, `record_rider_payout()`, a reference once per rider); no cycle or payout provider yet |
 | Delivery zones, providers, priorities, pricing | ✅ | Admin → Delivery (rules, partners, zones) |
-| Reports: cancellations and failures; performance by provider **and region** | ⚠️ | Admin summary covers the last 7 days by status and provider; nothing by region or zone, and no date range |
+| Reports: cancellations and failures; performance by provider **and region** | ✅ | Admin → Delivery → Reports (`feature/delivery-reports`): date range (India dates, ≤ 92 days), partner and zone filters; figures by partner, zone and day; failure and cancellation reasons and who stopped them; CSV without customer details. No migration |
 | Rapido adapter | ⏳ | `providers/rapido.provider.js` uses placeholder paths; `RAPIDO_MODE=live` after API access |
 | Uber Direct adapter | ⏳ | `providers/uber.provider.js` is built from Uber's public docs; to confirm with sandbox access |
 | Uber onboarding questions (spec §1.6) | ⏳ | Business task |
@@ -185,7 +185,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Proof-of-delivery photo~~ | §1.4 | **Built** (`0058`): CPSE riders photograph the parcel at the door (private storage, short-lived links for admin, shop and customer); admins can require it; a finished delivery's photo cannot be changed | — |
 | Coin share when a packed order shrinks | §3.5 | Removing items after packing keeps the whole order discount (0043/0049 adjust paths), so coins can end up on excluded items and no coins go back. Store each line's coin share and return the removed share in a new migration | 1–2 days |
 | ~~Rider incentives and peak-hour pay; configurable max active deliveries~~ | §1.4 | **Built** (`0059`, `feature/rider-incentives`). Open: a payout cycle, which waits on a payout provider | — |
-| Delivery reports by zone/region and date range | §1.8 | Extend the admin summary; CSV export | 2 days |
+| ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
 | Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |
 | Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
 | Monitoring alerts | §4.4 | Alert admins on failing jobs and provider errors | 1–2 days |

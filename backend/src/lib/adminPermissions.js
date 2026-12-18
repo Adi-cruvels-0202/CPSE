@@ -21,6 +21,8 @@ export const PERMISSIONS = Object.freeze([
   'reconciliation.view',
   'delivery.view',
   'delivery.manage',
+  // Delivery reports' money (customer fees, partner costs, rider pay) and the CSV.
+  'delivery.reports',
   'riders.manage',
   'payouts.manage',
   'google.view',
@@ -32,11 +34,11 @@ export const ROLES = Object.freeze({
   super_admin: PERMISSIONS,
   operations: [
     'overview.view', 'stores.view', 'stores.review', 'stores.unpublish', 'accounts.view', 'support.handle', 'log.view',
-    'rewards.view', 'delivery.view', 'delivery.manage', 'riders.manage', 'google.view', 'google.manage',
+    'rewards.view', 'delivery.view', 'delivery.manage', 'delivery.reports', 'riders.manage', 'google.view', 'google.manage',
   ],
   finance: [
     'overview.view', 'stores.view', 'accounts.view', 'log.view', 'rewards.view', 'rewards.configure', 'rewards.adjust',
-    'vouchers.manage', 'reconciliation.view', 'delivery.view', 'payouts.manage',
+    'vouchers.manage', 'reconciliation.view', 'delivery.view', 'delivery.reports', 'payouts.manage',
   ],
   support: [
     'overview.view', 'stores.view', 'accounts.view', 'accounts.suspend', 'support.handle', 'log.view', 'rewards.view', 'delivery.view',

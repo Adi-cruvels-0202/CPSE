@@ -169,8 +169,8 @@ export async function createOrder(customerId, input, { idempotencyKey = null } =
   // With coins, the order and the coins are taken in one transaction (0052).
   const coins = quote._internal.coins;
   const { data, error } = coins?.coinsUsed > 0
-    ? await supabaseAdmin.rpc('create_order_with_coins', { payload, p_coins: coins.coinsUsed, p_coin_discount_paise: coins.discountPaise })
-    : await supabaseAdmin.rpc('create_order', { payload });
+    ? await retryOnLockClash(() => supabaseAdmin.rpc('create_order_with_coins', { payload, p_coins: coins.coinsUsed, p_coin_discount_paise: coins.discountPaise }))
+    : await retryOnLockClash(() => supabaseAdmin.rpc('create_order', { payload }));
 
   if (error) throw translateCreateError(error);
 
@@ -287,8 +287,8 @@ export async function createCheckoutGroup(customerId, input, { idempotencyKey })
     .filter((quote) => quote._internal.coins?.coinsUsed > 0)
     .map((quote) => ({ store_id: quote._internal.store.id, coins: quote._internal.coins.coinsUsed, discount_paise: quote._internal.coins.discountPaise }));
   const { data, error } = coinsByShop.length
-    ? await supabaseAdmin.rpc('create_checkout_group_with_coins', { payload: groupPayload, p_coins: coinsByShop })
-    : await supabaseAdmin.rpc('create_checkout_group', { payload: groupPayload });
+    ? await retryOnLockClash(() => supabaseAdmin.rpc('create_checkout_group_with_coins', { payload: groupPayload, p_coins: coinsByShop }))
+    : await retryOnLockClash(() => supabaseAdmin.rpc('create_checkout_group', { payload: groupPayload }));
   if (error) throw translateCreateError(error);
   const result = Array.isArray(data) ? data[0] : data;
   const group = await getCheckoutGroup(customerId, result.checkout_group_id);
@@ -341,8 +341,24 @@ export function notifyStoreOfNewOrder(order) {
  * an item that sold out between the quote and the commit. Everything else is
  * a genuine failure and must not be dressed up as a customer error.
  */
+/**
+ * Two checkouts that lock the same rows in a different order (a shop's stock,
+ * a coupon, a coupon campaign) can deadlock; Postgres aborts one, and its
+ * whole transaction rolls back. Trying once more is safe: the functions are
+ * idempotent by key and nothing of the first try was kept.
+ */
+const LOCK_CLASH = new Set(['40P01', '40001']);
+async function retryOnLockClash(run) {
+  const first = await run();
+  if (!first.error || !LOCK_CLASH.has(first.error.code)) return first;
+  return run();
+}
+
 function translateCreateError(error) {
   const message = error.message ?? '';
+  if (LOCK_CLASH.has(error.code)) {
+    return conflict('Many people are checking out right now. Please try again in a moment.', { reason: 'busy' });
+  }
 
   if (message.includes('ITEM_UNAVAILABLE:')) {
     const name = message.split('ITEM_UNAVAILABLE:')[1]?.split('\n')[0]?.trim() || 'An item';

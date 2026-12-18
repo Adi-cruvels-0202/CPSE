@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import * as couponCampaigns from '../promotions/couponCampaigns.service.js';
+import { couponCampaignCreate, couponCampaignUpdate } from '../promotions/promotions.routes.js';
 import { z } from 'zod';
 import { ownStore, storeIdParams, uuid, respond, respondPage, pageQuery } from '../../lib/merchantRoute.js';
 import { emptyBody } from '../../lib/schemas.js';
@@ -157,6 +159,19 @@ const discountShape = (v) =>
   (v.discountType === 'percent' && v.percentOff) ||
   (v.discountType === 'flat' && v.amountOffPaise) ||
   v.discountType === 'free_delivery';
+
+// Coupon campaigns (migration 0061): the shop's own coupons under one rupee budget.
+relationshipRouter.get('/:storeId/coupon-campaigns', ...ownStore(), respond(async (req) => couponCampaigns.list({ storeId: req.store.id })));
+relationshipRouter.post(
+  '/:storeId/coupon-campaigns',
+  ...ownStore({ body: couponCampaignCreate, write: true }),
+  respond(async (req) => couponCampaigns.storeCreate(req.store, req.merchant.id, req.body), { created: true }),
+);
+relationshipRouter.patch(
+  '/:storeId/coupon-campaigns/:campaignId',
+  ...ownStore({ params: storeIdParams({ campaignId: uuid('campaign') }), body: couponCampaignUpdate, write: true }),
+  respond(async (req) => couponCampaigns.storeUpdate(req.store, req.params.campaignId, req.body)),
+);
 
 relationshipRouter.get('/:storeId/coupons', ...ownStore(), respond(async (req) => ({ coupons: await offers.listCoupons(req.store) })));
 relationshipRouter.post(

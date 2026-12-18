@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { productApi } from '../../api/endpoints';
-import { coinCampaignApi, couponApi, loyaltyApi, offerApi, storeCoinsApi, type Batch, type Coupon, type LoyaltyProgram, type Reward } from '../../api/ops';
+import { coinCampaignApi, couponApi, couponCampaignApi, loyaltyApi, offerApi, storeCoinsApi, type Batch, type Coupon, type LoyaltyProgram, type Reward } from '../../api/ops';
 import { errorMessage } from '../../api/client';
 import { useActiveStore } from '../../hooks/useStore';
 import { useToast } from '../../hooks/useToast';
@@ -9,6 +9,7 @@ import { formatPaise, rupeesToPaise } from '../../lib/money';
 import { EmptyState, ErrorState, Modal, NoStore, PageHeader, Spinner, SubTabs, formatDate, formatDateTime } from '../../components/common/ui';
 import { IconPlus, IconTag } from '../../components/icons/Icons';
 import { CoinCampaigns } from '../../components/rewards/CoinCampaigns';
+import { CouponCampaigns } from '../../components/rewards/CouponCampaigns';
 
 /**
  * Loyalty, coupons and local offers (roadmap §4 P3, Phase C, §5 P4). The
@@ -256,6 +257,18 @@ function Coupons({ storeId }: { storeId: string }) {
         </div>
       )}
       {creating && <CouponModal storeId={storeId} onClose={() => setCreating(false)} />}
+      <div className="card stack" style={{ marginTop: 'var(--space-4)' }}>
+        <h3 style={{ marginTop: 0 }}>Campaigns: coupons under one budget</h3>
+        <CouponCampaigns
+          queryKey={['coupon-campaigns', storeId]}
+          load={() => couponCampaignApi.list(storeId)}
+          create={(body) => couponCampaignApi.create(storeId, body)}
+          update={(id, body) => couponCampaignApi.update(storeId, id, body)}
+          coupons={coupons.map((c) => ({ id: c.id, code: c.code }))}
+          editable
+          intro="Put your coupons under one total budget, for example ₹5,000 for a festival. The discounts come off your own orders; when the budget is used, these coupons stop."
+        />
+      </div>
     </>
   );
 }

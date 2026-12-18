@@ -1,5 +1,6 @@
 import { api } from './client';
 import type { CoinCampaign } from '../components/rewards/CoinCampaigns';
+import type { CouponCampaign } from '../components/rewards/CouponCampaigns';
 import type { Product, Order } from './types';
 
 /**
@@ -420,6 +421,13 @@ export const loyaltyApi = {
   updateReward: (storeId: string, id: string, body: Record<string, unknown>) => api.patch<{ reward: Reward }>(`${store(storeId)}/loyalty/rewards/${id}`, body),
   members: (storeId: string, params: Record<string, unknown> = {}) =>
     api.page<{ members: { customerId: string; name: string | null; points: number; lifetimeEarned: number; lifetimeRedeemed: number }[] }>(`${store(storeId)}/loyalty/members`, params),
+};
+
+/** The shop's coupon campaigns: its own coupons under one budget. */
+export const couponCampaignApi = {
+  list: (storeId: string) => api.get<{ campaigns: CouponCampaign[]; ready: boolean }>(`${store(storeId)}/coupon-campaigns`),
+  create: (storeId: string, body: Record<string, unknown>) => api.post<{ campaign: CouponCampaign }>(`${store(storeId)}/coupon-campaigns`, body),
+  update: (storeId: string, id: string, body: Record<string, unknown>) => api.patch<{ campaign: CouponCampaign }>(`${store(storeId)}/coupon-campaigns/${id}`, body),
 };
 
 export const couponApi = {

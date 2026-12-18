@@ -185,3 +185,111 @@ describe('multi-shop checkout', () => {
     expect(parent.amount_paise).toBe(ok.totals.totalPaise);
   });
 });
+
+describe('items that cannot be paid for with coins (migration 0058)', () => {
+  /** Rice (₹120/kg, 5% tax) plus cigarettes (₹200 a pack, 28% tax) in a Tobacco category. */
+  async function withTobacco({ coins = 5000, rules = {} } = {}) {
+    const ctx = await setup({ coins, rules });
+    const storeUrl = `/merchant/stores/${ctx.shop.store.id}`;
+    const { category } = expectStatus(await call('post', `${storeUrl}/categories`, ctx.shop.merchant, { name: 'Tobacco' }), 201);
+    const { product } = expectStatus(await call('post', `${storeUrl}/products`, ctx.shop.merchant, {
+      name: 'Cigarettes', unit: 'pcs', taxPercent: 28, categoryId: category.id,
+      variants: [{ name: 'Pack', sku: 'CIG-1', pricePaise: 20000, openingQuantity: 20 }],
+    }), 201);
+    await cart(ctx, 5); // ₹600 of rice
+    await flow.addToCart(ctx.customer, ctx.shop.store.id, product.id, product.variants[0].id, 2); // ₹400 of cigarettes
+    return { ...ctx, storeUrl, category, cigarettes: product };
+  }
+  const lineFor = (q, productId) => q.lines.find((line) => line.productId === productId);
+
+  it('a product marked "no coins": coins cap on the other items and never discount it', async () => {
+    const ctx = await withTobacco();
+    const before = await quote(ctx);
+    // 50% of ₹1,000 = ₹500 = 2,500 coins while everything may take coins.
+    expect(before.coins).toMatchObject({ maxRedeemableCoins: 2500, excludedItemIds: [], eligibleValuePaise: 100000 });
+
+    const updated = expectStatus(await call('patch', `${ctx.storeUrl}/products/${ctx.cigarettes.id}`, ctx.shop.merchant, { coinsExcluded: true }), 200);
+    expect(updated.product.coinsExcluded).toBe(true);
+
+    const plain = await quote(ctx);
+    const cigLine = lineFor(plain, ctx.cigarettes.id);
+    // Only the rice counts now: 50% of ₹600 = ₹300 = 1,500 coins.
+    expect(plain.coins).toMatchObject({ maxRedeemableCoins: 1500, excludedItemIds: [cigLine.id], eligibleValuePaise: 60000 });
+    expect((await quote(ctx, { redeemCoins: 1501 })).blockers.map((b) => b.code)).toEqual(['ABOVE_MAX_REDEEM_COINS']);
+
+    const used = await quote(ctx, { redeemCoins: 1500 });
+    expect(used.coins).toMatchObject({ coinsUsed: 1500, discountPaise: 30000 });
+    expect(lineFor(used, ctx.cigarettes.id)).toMatchObject({ discountPaise: 0, taxPaise: cigLine.taxPaise });
+    expect(lineFor(used, ctx.rice.product.id).discountPaise).toBe(30000);
+
+    const { order } = expectStatus(await flow.placeOrder(ctx.customer, { storeId: ctx.shop.store.id, redeemCoins: 1500, expectedTotalPaise: used.totals.totalPaise }), 201);
+    const items = await sql('select product_id, discount_paise, tax_paise from order_items where order_id = $1', [order.id]);
+    expect(items.find((i) => i.product_id === ctx.cigarettes.id)).toMatchObject({ discount_paise: 0, tax_paise: cigLine.taxPaise });
+    expect(items.find((i) => i.product_id === ctx.rice.product.id).discount_paise).toBe(30000);
+    expect(await sql('select coins, discount_paise from reward_funding_records')).toEqual([{ coins: 1500, discount_paise: 30000 }]);
+  });
+
+  it('a category marked "no coins" covers its products; a cart of only those cannot use coins', async () => {
+    const ctx = await withTobacco();
+    const saved = expectStatus(await call('patch', `${ctx.storeUrl}/categories/${ctx.category.id}`, ctx.shop.merchant, { coinsExcluded: true }), 200);
+    expect(saved.category.coinsExcluded).toBe(true);
+    expect((await quote(ctx)).coins).toMatchObject({ maxRedeemableCoins: 1500, eligibleValuePaise: 60000 });
+
+    // Take the rice out: only cigarettes left.
+    const riceLine = lineFor(await quote(ctx), ctx.rice.product.id);
+    expectStatus(await call('delete', `/cart/items/${riceLine.id}`, ctx.customer.auth), 200);
+    const onlyTobacco = await quote(ctx, { redeemCoins: 100 });
+    expect(onlyTobacco.coins).toMatchObject({ canUse: false, reason: 'items_excluded', coinsUsed: 0 });
+    expect(onlyTobacco.blockers[0]).toMatchObject({ code: 'COINS_UNAVAILABLE', message: expect.stringContaining('None of the items') });
+  });
+
+  it('with a platform coupon too: every line discount adds up to the order discount, coins only on the rice', async () => {
+    const ctx = await withTobacco();
+    expectStatus(await call('patch', `${ctx.storeUrl}/products/${ctx.cigarettes.id}`, ctx.shop.merchant, { coinsExcluded: true }), 200);
+    expectStatus(await call('post', '/admin/coupons', ctx.admin.auth, { code: 'FLAT100', title: '₹100 off', discountType: 'flat', amountOffPaise: 10000, minOrderPaise: 0 }), 201);
+    const q = await quote(ctx, { couponCode: 'FLAT100' });
+    // ₹100 spreads 60/40 over ₹600 of rice and ₹400 of cigarettes; coins cap on the rice's ₹540: 50% = ₹270 = 1,350 coins.
+    expect(q.coins).toMatchObject({ eligibleValuePaise: 54000, maxRedeemableCoins: 1350 });
+    const used = await quote(ctx, { couponCode: 'FLAT100', redeemCoins: 1350 });
+    expect(used.canPlaceOrder).toBe(true);
+    expect(lineFor(used, ctx.cigarettes.id).discountPaise).toBe(4000);
+    expect(lineFor(used, ctx.rice.product.id).discountPaise).toBe(6000 + 27000);
+
+    const { order } = expectStatus(await flow.placeOrder(ctx.customer, { storeId: ctx.shop.store.id, couponCode: 'FLAT100', redeemCoins: 1350, expectedTotalPaise: used.totals.totalPaise }), 201);
+    const [{ discount_paise: orderDiscount, coin_discount_paise: coinDiscount, total_paise: total }] = await sql('select discount_paise, coin_discount_paise, total_paise from orders where id = $1', [order.id]);
+    const [{ sum }] = await sql('select sum(discount_paise)::int as sum from order_items where order_id = $1', [order.id]);
+    expect(sum).toBe(orderDiscount);
+    expect(orderDiscount).toBe(10000 + 27000);
+    expect(coinDiscount).toBe(27000);
+    expect(total).toBe(used.totals.totalPaise);
+  });
+
+  it('turning an exclusion on after the quote refuses the order rather than honouring the old quote', async () => {
+    const ctx = await withTobacco();
+    const q = await quote(ctx, { redeemCoins: 2500 });
+    expect(q.canPlaceOrder).toBe(true);
+    expectStatus(await call('patch', `${ctx.storeUrl}/products/${ctx.cigarettes.id}`, ctx.shop.merchant, { coinsExcluded: true }), 200);
+    const placed = await flow.placeOrder(ctx.customer, { storeId: ctx.shop.store.id, redeemCoins: 2500, expectedTotalPaise: q.totals.totalPaise });
+    expect(placed.status).toBe(422);
+    expect((await wallet(ctx.customer)).available).toBe(5000);
+  });
+
+  it('each shop in a multi-shop checkout follows its own exclusions', async () => {
+    const ctx = await withTobacco({ coins: 5000 });
+    expectStatus(await call('patch', `${ctx.storeUrl}/products/${ctx.cigarettes.id}`, ctx.shop.merchant, { coinsExcluded: true }), 200);
+    const other = await flow.openShop({ name: 'Other Shop' });
+    await flow.publish(other);
+    const otherRice = await flow.addRice(other, { stock1kg: 50 });
+    await flow.addToCart(ctx.customer, other.store.id, otherRice.product.id, otherRice.kg.id, 5);
+
+    const q = expectStatus(await call('post', '/checkout/group/quote', ctx.customer.auth, {
+      shops: [
+        { storeId: ctx.shop.store.id, fulfilmentMode: 'pickup' },
+        { storeId: other.store.id, fulfilmentMode: 'pickup' },
+      ],
+    }), 200).quote;
+    const [mine, theirs] = q.shops;
+    expect(mine.coins).toMatchObject({ maxRedeemableCoins: 1500, eligibleValuePaise: 60000 });
+    expect(theirs.coins).toMatchObject({ maxRedeemableCoins: 1500, excludedItemIds: [], eligibleValuePaise: 60000 });
+  });
+});

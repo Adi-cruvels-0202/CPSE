@@ -12,7 +12,7 @@ const fail = (error, message) => {
 const SETTING_COLUMNS = {
   isActive: 'is_active', selection: 'selection', offerTimeoutSeconds: 'offer_timeout_seconds', maxOfferAttempts: 'max_offer_attempts',
   searchRadiusKm: 'search_radius_km', avgSpeedKmph: 'avg_speed_kmph', riderBasePaise: 'rider_base_paise',
-  riderPerKmPaise: 'rider_per_km_paise', riderCancelPaise: 'rider_cancel_paise',
+  riderPerKmPaise: 'rider_per_km_paise', riderCancelPaise: 'rider_cancel_paise', proofPhotoRequired: 'proof_photo_required',
 };
 
 export async function updateSettings(admin, changes) {

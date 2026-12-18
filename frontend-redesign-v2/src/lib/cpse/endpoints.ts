@@ -95,6 +95,8 @@ export const endpoints = {
     get: (id) => api.get(`/orders/${id}`),
     // CPSE delivery tracking (migration 0054): rider, status, the code to give them.
     delivery: (id) => api.get(`/orders/${id}/delivery`),
+    // A short-lived link to the rider's photo at the door (migration 0058).
+    deliveryPhoto: (id) => api.get(`/orders/${id}/delivery/proof-photo`),
     cancel: (id, body) => api.post(`/orders/${id}/cancel`, body ?? {}),
     receipt: (id) => api.get(`/orders/${id}/receipt`),
     reorder: (id) => afterCartMutation(api.post(`/orders/${id}/reorder`, undefined)),

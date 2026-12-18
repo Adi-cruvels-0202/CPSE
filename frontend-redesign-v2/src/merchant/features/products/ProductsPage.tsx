@@ -685,6 +685,7 @@ function ProductDetailsForm({ storeId, product, categories, onSaved }: { storeId
     taxPercent: String(product.taxPercent),
     trackInventory: product.trackInventory,
     lowStockThreshold: product.lowStockThreshold === null ? '' : String(product.lowStockThreshold),
+    coinsExcluded: product.coinsExcluded ?? false,
   });
   const [isSaving, setIsSaving] = useState(false);
 
@@ -700,6 +701,7 @@ function ProductDetailsForm({ storeId, product, categories, onSaved }: { storeId
         taxPercent: Number(form.taxPercent) || 0,
         trackInventory: form.trackInventory,
         lowStockThreshold: form.lowStockThreshold.trim() === '' ? null : Number(form.lowStockThreshold),
+        coinsExcluded: form.coinsExcluded,
       });
       onSaved(updated);
       showToast('Product saved', 'success');
@@ -737,6 +739,11 @@ function ProductDetailsForm({ storeId, product, categories, onSaved }: { storeId
       <label className="switch" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
         <input type="checkbox" className="switch-input" checked={form.trackInventory} onChange={(e) => setForm({ ...form, trackInventory: e.target.checked })} />
         <span className="switch-slider" /><span style={{ fontSize: 'var(--text-sm)' }}>Count stock</span>
+      </label>
+      <label className="switch" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+        <input type="checkbox" className="switch-input" checked={form.coinsExcluded} onChange={(e) => setForm({ ...form, coinsExcluded: e.target.checked })} />
+        <span className="switch-slider" />
+        <span style={{ fontSize: 'var(--text-sm)' }}>No CPSE coins: customers can't pay for this with coins{categories.find((c) => c.id === form.categoryId)?.coinsExcluded ? ' (its category already has this on)' : ''}</span>
       </label>
       <button type="submit" className="btn btn-primary" disabled={isSaving} style={{ alignSelf: 'flex-end' }}>{isSaving ? 'Saving…' : 'Save details'}</button>
     </form>

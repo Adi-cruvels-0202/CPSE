@@ -5,6 +5,7 @@ import { useToast } from '@/merchant/hooks/useToast';
 import { formatPaise } from '@/merchant/lib/money';
 import { EmptyState, ErrorState, Modal, PageHeader, Pagination, Spinner, SubTabs, formatDateTime } from '@/merchant/components/common/ui';
 import { IconTag, IconUser } from '@/merchant/components/icons/Icons';
+import { ProofPhoto } from '@/components/cpse/ProofPhoto';
 import { adminApi, type AdminRider, type DeliveryProvider, type DeliverySettings, type DeliveryZone } from './adminApi';
 
 /**
@@ -120,6 +121,7 @@ function DeliveryModal({ id, can, onClose }: { id: string; can: Can; onClose: ()
           <div className="detail-row"><span className="detail-label">By</span><span>{d.providerLabel ?? '—'}{d.bookingRef ? ` · ${d.bookingRef}` : ''}{d.providerCostPaise != null ? ` · costs ${formatPaise(d.providerCostPaise)}` : ''}</span></div>
           <div className="detail-row"><span className="detail-label">Rider</span><span>{d.rider ? `${d.rider.name ?? '—'}${d.rider.phone ? ` · ${d.rider.phone}` : ''}` : '—'}</span></div>
           <div className="detail-row"><span className="detail-label">Distance</span><span>{d.distanceKm != null ? `${d.distanceKm} km` : 'Unknown (no location on the address)'}</span></div>
+          {d.proofPhoto && <ProofPhoto takenAt={d.proofPhoto.takenAt} load={() => adminApi.deliveryProofPhoto(d.id)} />}
           {d.failureReason && <p className="tiny" role="alert">{d.failureReason}</p>}
 
           <h3 className="admin-section-title">Quotes</h3>
@@ -184,6 +186,7 @@ function DeliverySettingsPanel({ can }: { can: Can }) {
       isActive: s.isActive, selection: s.selection, offerTimeoutSeconds: String(s.offerTimeoutSeconds), maxOfferAttempts: String(s.maxOfferAttempts),
       searchRadiusKm: String(s.searchRadiusKm), avgSpeedKmph: String(s.avgSpeedKmph),
       riderBase: rupees(s.riderBasePaise), riderPerKm: rupees(s.riderPerKmPaise), riderCancel: rupees(s.riderCancelPaise),
+      proofPhotoRequired: s.proofPhotoRequired,
     });
   }, [settings.data, form]);
 
@@ -219,6 +222,7 @@ function DeliverySettingsPanel({ can }: { can: Can }) {
       offerTimeoutSeconds: Number(form.offerTimeoutSeconds), maxOfferAttempts: Number(form.maxOfferAttempts),
       searchRadiusKm: Number(form.searchRadiusKm), avgSpeedKmph: Number(form.avgSpeedKmph),
       riderBasePaise: toPaise(String(form.riderBase)) ?? 0, riderPerKmPaise: toPaise(String(form.riderPerKm)) ?? 0, riderCancelPaise: toPaise(String(form.riderCancel)) ?? 0,
+      proofPhotoRequired: Boolean(form.proofPhotoRequired),
     });
   };
 
@@ -231,6 +235,11 @@ function DeliverySettingsPanel({ can }: { can: Can }) {
           <input type="checkbox" className="switch-input" checked={Boolean(form.isActive)} disabled={!editable} onChange={(e) => set('isActive', e.target.checked)} />
           <span className="switch-slider" />
           <span>CPSE delivery is on (shops can ask for a rider)</span>
+        </label>
+        <label className="switch rewards-switch">
+          <input type="checkbox" className="switch-input" checked={Boolean(form.proofPhotoRequired)} disabled={!editable} onChange={(e) => set('proofPhotoRequired', e.target.checked)} />
+          <span className="switch-slider" />
+          <span>Riders must take a photo at the door before finishing a delivery</span>
         </label>
         <div className="rewards-grid">
           <div className="input-wrapper">
@@ -489,3 +498,4 @@ function RiderModal({ id, can, onClose }: { id: string; can: Can; onClose: () =>
     </Modal>
   );
 }
+

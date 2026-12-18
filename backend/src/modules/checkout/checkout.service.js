@@ -1,6 +1,6 @@
 import { coinsForCheckout } from '../rewards/rewards.service.js';
 import { unprocessable } from '../../lib/errors.js';
-import { priceTotals, meetsMinimumOrder, formatPaise, allocateDiscount, deliveryFeeFor } from '../../lib/pricing.js';
+import { priceTotals, meetsMinimumOrder, formatPaise, discountShares, applyLineDiscounts, deliveryFeeFor } from '../../lib/pricing.js';
 import { evaluateBenefits } from '../benefits/benefits.service.js';
 import { resolveOpenState } from '../../lib/openingHours.js';
 import { loadCart } from '../cart/cart.service.js';
@@ -130,11 +130,17 @@ export async function buildQuote(
   for (const blocker of benefits?.blockers ?? []) blockers.push(blocker);
   const benefitDiscount = benefits && benefits.blockers.length === 0 ? benefits.discountPaise : 0;
 
+  // The coupon and points spread over every line; coins then go only to the
+  // lines that may take them (migration 0058), on what each has left.
+  const benefitShares = discountShares(offerPriced, benefitDiscount);
+  const leftAfterBenefits = (line, index) => line.lineSubtotalPaise - benefitShares[index];
+
   // CPSE coins (migration 0052), on what is left of the items after any
   // coupon and shop points. Shown on every quote so the screen can offer them.
   const coinCheck = await coinsForCheckout(customerId, store, {
     requestedCoins: redeemCoins ?? 0,
     itemValuePaise: Math.max(itemSubtotal - benefitDiscount, 0),
+    lines: offerPriced.map((line, index) => ({ id: line.id, productId: line.productId, valuePaise: leftAfterBenefits(line, index) })),
     couponApplied: Boolean(benefits?.couponRow),
     // A coupon may say it cannot be combined with coins (migration 0055).
     couponBlocksCoins: benefits?.couponRow?.stackable_with_coins === false,
@@ -143,8 +149,12 @@ export async function buildQuote(
   const discountPaise = benefitDiscount + coinCheck.coins.discountPaise;
   const waivedDeliveryPaise = benefits && benefits.blockers.length === 0 ? benefits.waivedDeliveryPaise : 0;
 
-  // The discount's share of each line lowers that line's taxable value.
-  const purchasable = allocateDiscount(offerPriced, discountPaise);
+  // Each line's share of the discounts lowers that line's taxable value.
+  const coinExcluded = new Set(coinCheck.coins.excludedItemIds ?? []);
+  const coinShares = discountShares(offerPriced, coinCheck.coins.discountPaise, (line, index) =>
+    coinExcluded.has(line.id) ? 0 : leftAfterBenefits(line, index),
+  );
+  const purchasable = applyLineDiscounts(offerPriced, benefitShares.map((share, index) => share + coinShares[index]));
   const priced = priceTotals({ lines: purchasable, store, fulfilmentMode, discountPaise });
   const totals = {
     ...priced,

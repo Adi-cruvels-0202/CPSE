@@ -383,6 +383,8 @@ export interface StoreDelivery {
   bookingRef: string | null; pickupOtp: string | null; rider: DeliveryRider | null; providerCostPaise: number | null;
   timeline: { status: string; label: string; source: string; note: string | null; at: string }[];
   createdAt: string; assignedAt: string | null; pickedUpAt: string | null; deliveredAt: string | null;
+  /** The rider's photo at the door (migration 0058). */
+  proofPhoto: { takenAt: string } | null;
 }
 
 /** CPSE delivery for one order (migration 0054): ask for a rider, see who is coming, cancel. */
@@ -392,6 +394,8 @@ export const deliveryApi = {
   request: (storeId: string, orderId: string) => api.post<{ delivery: StoreDelivery }>(`${store(storeId)}/orders/${orderId}/delivery`),
   cancel: (storeId: string, orderId: string, reason: string) =>
     api.post<{ delivery: StoreDelivery }>(`${store(storeId)}/orders/${orderId}/delivery/cancel`, { reason }),
+  proofPhoto: (storeId: string, orderId: string) =>
+    api.get<{ url: string; expiresInSeconds: number }>(`${store(storeId)}/orders/${orderId}/delivery/proof-photo`),
 };
 
 /** CPSE coins (platform rewards): whether this shop accepts them, and orders paid partly with them. */

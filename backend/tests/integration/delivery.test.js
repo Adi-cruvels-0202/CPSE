@@ -314,3 +314,138 @@ describe('rider accounts', () => {
     expect((await call('post', `/admin/riders/${rider.id}/payouts`, ctx.admin.auth, { reference: 'again' })).status).toBe(409);
   });
 });
+
+describe('proof-of-delivery photo (migration 0058)', () => {
+  /** A CPSE rider has the parcel and stands at the door. */
+  async function atTheDoor(settings = {}) {
+    const ctx = await setup({ settings });
+    const rider = await newRider('Door Rider', { km: 1 });
+    expectStatus(await request(ctx), 200);
+    const [offer] = await offersFor(rider);
+    expectStatus(await call('post', `/rider/offers/${offer.id}/accept`, rider.auth, {}), 200);
+    const seen = (await merchantView(ctx)).delivery;
+    expectStatus(await call('post', `/rider/deliveries/${seen.id}/picked-up`, rider.auth, { otp: seen.pickupOtp }), 200);
+    const tracking = expectStatus(await call('get', `/orders/${ctx.order.id}/delivery`, ctx.customer.auth), 200).delivery;
+    return { ...ctx, rider, deliveryId: seen.id, dropOtp: tracking.dropOtp };
+  }
+  const uploadPhoto = async (ctx, buffer, name = 'door.png') =>
+    call('post', `/rider/deliveries/${ctx.deliveryId}/proof-photo`, ctx.rider.auth).attach('file', buffer ?? (await flow.samplePhoto()), name);
+
+  it('when required: no code without a photo; a retake replaces it; shop, customer and admin can open it', async () => {
+    const ctx = await atTheDoor({ proofPhotoRequired: true });
+    const rider = expectStatus(await call('get', `/rider/deliveries/${ctx.deliveryId}`, ctx.rider.auth), 200);
+    expect(rider.delivery ?? rider).toMatchObject({ proofPhotoRequired: true, proofPhoto: null });
+
+    const early = await call('post', `/rider/deliveries/${ctx.deliveryId}/delivered`, ctx.rider.auth, { otp: ctx.dropOtp });
+    expect(early.status).toBe(422);
+    expect(early.body.error.code).toBe('PROOF_PHOTO_REQUIRED');
+    // A missing photo never uses up a code attempt.
+    expect((await sql('select otp_failures from delivery_requests where id = $1', [ctx.deliveryId]))[0].otp_failures).toBe(0);
+
+    const first = expectStatus(await uploadPhoto(ctx), 201).delivery;
+    expect(first.proofPhoto).toEqual({ takenAt: expect.any(String) });
+    const [{ proof_photo_path: firstPath }] = await sql('select proof_photo_path from delivery_requests where id = $1', [ctx.deliveryId]);
+    expect(firstPath).toMatch(new RegExp(`^deliveries/${ctx.deliveryId}/[0-9a-f-]+\\.webp$`));
+
+    expectStatus(await uploadPhoto(ctx), 201);
+    const [{ proof_photo_path: secondPath, proof_photo_mime: mime }] = await sql('select proof_photo_path, proof_photo_mime from delivery_requests where id = $1', [ctx.deliveryId]);
+    expect(secondPath).not.toBe(firstPath);
+    expect(mime).toBe('image/webp');
+    const { storage } = await import('../helpers/pgSupabase.js');
+    expect(storage.has(`kyc/${firstPath}`)).toBe(false);
+    expect(storage.has(`kyc/${secondPath}`)).toBe(true);
+
+    expectStatus(await call('post', `/rider/deliveries/${ctx.deliveryId}/delivered`, ctx.rider.auth, { otp: ctx.dropOtp }), 200);
+    expect(await orderStatus(ctx)).toBe('completed');
+
+    const forShop = expectStatus(await call('get', `${ctx.base}/delivery/proof-photo`, ctx.shop.merchant), 200);
+    const forCustomer = expectStatus(await call('get', `/orders/${ctx.order.id}/delivery/proof-photo`, ctx.customer.auth), 200);
+    const forAdmin = expectStatus(await call('get', `/admin/delivery/requests/${ctx.deliveryId}/proof-photo`, ctx.admin.auth), 200);
+    for (const link of [forShop, forCustomer, forAdmin]) {
+      expect(link).toMatchObject({ url: expect.stringContaining(`/kyc/deliveries/${ctx.deliveryId}/`), expiresInSeconds: expect.any(Number) });
+    }
+    expect((await merchantView(ctx)).delivery.proofPhoto).toEqual({ takenAt: expect.any(String) });
+  });
+
+  it("nobody else can open it: another customer, another shop", async () => {
+    const ctx = await atTheDoor();
+    expectStatus(await uploadPhoto(ctx), 201);
+
+    const stranger = await flow.newCustomer('Someone Else');
+    const asStranger = await call('get', `/orders/${ctx.order.id}/delivery/proof-photo`, stranger.auth);
+    expect(asStranger.status).toBe(404);
+
+    const otherShop = await flow.openShop({ name: 'Gupta Stores' });
+    const asOtherShop = await call('get', `/merchant/stores/${otherShop.store.id}/orders/${ctx.order.id}/delivery/proof-photo`, otherShop.merchant);
+    expect(asOtherShop.status).toBe(404);
+    const otherShopsOwnStore = await call('get', `/merchant/stores/${ctx.shop.store.id}/orders/${ctx.order.id}/delivery/proof-photo`, otherShop.merchant);
+    expect(otherShopsOwnStore.status).toBe(404);
+
+    const otherRider = await newRider('Other Rider', { km: 2 });
+    const asOtherRider = await call('post', `/rider/deliveries/${ctx.deliveryId}/proof-photo`, otherRider.auth).attach('file', await flow.samplePhoto(), 'x.png');
+    expect(asOtherRider.status).toBe(404);
+  });
+
+  it('only a photo, only at the door', async () => {
+    const ctx = await atTheDoor();
+    const pdf = await uploadPhoto(ctx, flow.SAMPLE_PDF, 'doc.pdf');
+    expect(pdf.status).toBe(422);
+    expect(pdf.body.error.code).toBe('PHOTO_INVALID');
+
+    expectStatus(await call('post', `/rider/deliveries/${ctx.deliveryId}/delivered`, ctx.rider.auth, { otp: ctx.dropOtp }), 200);
+    const late = await uploadPhoto(ctx);
+    expect(late.status).toBe(409);
+  });
+
+  it('when not required: delivering without a photo still works, and there is nothing to open', async () => {
+    const ctx = await atTheDoor();
+    expectStatus(await call('post', `/rider/deliveries/${ctx.deliveryId}/delivered`, ctx.rider.auth, { otp: ctx.dropOtp }), 200);
+    const none = await call('get', `${ctx.base}/delivery/proof-photo`, ctx.shop.merchant);
+    expect(none.status).toBe(404);
+  });
+
+  it('the database refuses a CPSE delivery finished without a photo while one is required', async () => {
+    const ctx = await atTheDoor({ proofPhotoRequired: true });
+    await expect(sql(`update delivery_requests set status = 'delivered', delivered_at = now() where id = $1`, [ctx.deliveryId]))
+      .rejects.toThrow(/photo is required/);
+  });
+
+  it('the setting is logged when an admin changes it', async () => {
+    const admin = await flow.newAdmin();
+    const saved = expectStatus(await call('put', '/admin/delivery/settings', admin.auth, { proofPhotoRequired: true }), 200);
+    expect(saved.settings.proofPhotoRequired).toBe(true);
+    const [log] = await sql(`select details from admin_actions where action = 'delivery_settings_changed' order by created_at desc limit 1`);
+    expect(log.details).toMatchObject({ proofPhotoRequired: { from: false, to: true } });
+  });
+});
+
+describe('proof-of-delivery photo is evidence once finished (migration 0058)', () => {
+  it('the database refuses changing or clearing the photo of a finished delivery', async () => {
+    const ctx = await setup();
+    const rider = await newRider('Evidence Rider', { km: 1 });
+    expectStatus(await request(ctx), 200);
+    const [offer] = await offersFor(rider);
+    expectStatus(await call('post', `/rider/offers/${offer.id}/accept`, rider.auth, {}), 200);
+    const seen = (await merchantView(ctx)).delivery;
+    expectStatus(await call('post', `/rider/deliveries/${seen.id}/picked-up`, rider.auth, { otp: seen.pickupOtp }), 200);
+    const tracking = expectStatus(await call('get', `/orders/${ctx.order.id}/delivery`, ctx.customer.auth), 200).delivery;
+    expectStatus(await call('post', `/rider/deliveries/${seen.id}/proof-photo`, rider.auth).attach('file', await flow.samplePhoto(), 'door.png'), 201);
+    expectStatus(await call('post', `/rider/deliveries/${seen.id}/delivered`, rider.auth, { otp: tracking.dropOtp }), 200);
+
+    await expect(sql(`update delivery_requests set proof_photo_path = null, proof_photo_at = null, proof_photo_mime = null,
+      proof_photo_bytes = null, proof_photo_sha256 = null where id = $1`, [seen.id])).rejects.toThrow(/cannot be changed/);
+    await expect(sql(`update delivery_requests set proof_photo_at = now() - interval '1 day' where id = $1`, [seen.id])).rejects.toThrow(/cannot be changed/);
+  });
+
+  it("a photo path outside the delivery's own folder is refused", async () => {
+    const ctx = await setup();
+    const rider = await newRider('Path Rider', { km: 1 });
+    expectStatus(await request(ctx), 200);
+    const [offer] = await offersFor(rider);
+    expectStatus(await call('post', `/rider/offers/${offer.id}/accept`, rider.auth, {}), 200);
+    const seen = (await merchantView(ctx)).delivery;
+    await expect(sql(`update delivery_requests set proof_photo_path = 'deliveries/00000000-0000-4000-8000-000000000000/x.webp',
+      proof_photo_mime = 'image/webp', proof_photo_bytes = 10, proof_photo_sha256 = repeat('a', 64), proof_photo_at = now() where id = $1`, [seen.id]))
+      .rejects.toThrow(/delivery_requests_proof_photo/);
+  });
+});

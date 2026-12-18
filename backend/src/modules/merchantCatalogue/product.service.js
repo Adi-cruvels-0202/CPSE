@@ -20,11 +20,9 @@ import { sortVariants } from '../../lib/variantOrder.js';
  * (migration 0031), so each commits whole or not at all.
  */
 
-const PRODUCT_COLUMNS = `
-  id, store_id, category_id, name, slug, description, price_paise, mrp_paise,
-  tax_percent, unit, track_inventory, low_stock_threshold, is_available,
-  sort_order, created_at, updated_at
-`;
+// Every column, so a column added later (coins_excluded, migration 0058) is
+// read when it exists and simply absent before the migration is applied.
+const PRODUCT_COLUMNS = '*';
 const VARIANT_COLUMNS = `
   id, product_id, name, sku, barcode, weight_grams, price_paise, mrp_paise,
   cost_paise, quantity_on_hand, reserved_quantity, is_available, sort_order
@@ -76,6 +74,7 @@ export function toMerchantProduct(row, { variants = [], images = [], categoryNam
     trackInventory: row.track_inventory,
     lowStockThreshold: row.low_stock_threshold ?? null,
     isActive: row.is_available,
+    coinsExcluded: row.coins_excluded === true,
     // The cheapest variant's, kept in step by a trigger (migration 0030) —
     // what the customer's product card shows.
     pricePaise: row.price_paise,
@@ -363,6 +362,7 @@ export async function updateProduct(store, productId, input) {
   if (input.taxPercent !== undefined) patch.tax_percent = input.taxPercent;
   if (input.trackInventory !== undefined) patch.track_inventory = input.trackInventory;
   if (input.lowStockThreshold !== undefined) patch.low_stock_threshold = input.lowStockThreshold;
+  if (input.coinsExcluded !== undefined) patch.coins_excluded = input.coinsExcluded;
 
   if (Object.keys(patch).length > 0) {
     const { error } = await supabaseAdmin.from('products').update(patch).eq('id', productId).eq('store_id', store.id);

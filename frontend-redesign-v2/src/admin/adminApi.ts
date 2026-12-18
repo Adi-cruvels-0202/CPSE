@@ -186,7 +186,9 @@ export interface VoucherOrder {
 // ── Delivery network (migration 0054) ──────────────────────────────────────
 export interface DeliverySettings {
   isActive: boolean; selection: 'own_fleet_first' | 'cheapest' | 'fastest'; offerTimeoutSeconds: number; maxOfferAttempts: number;
-  searchRadiusKm: number; avgSpeedKmph: number; riderBasePaise: number; riderPerKmPaise: number; riderCancelPaise: number; updatedAt: string;
+  searchRadiusKm: number; avgSpeedKmph: number; riderBasePaise: number; riderPerKmPaise: number; riderCancelPaise: number;
+  /** A CPSE rider must photograph the parcel at the door (migration 0058). */
+  proofPhotoRequired: boolean; updatedAt: string;
 }
 export interface DeliveryProvider { code: string; name: string; isEnabled: boolean; priority: number; maxCostPaise: number | null; maxEtaMinutes: number | null }
 export interface DeliveryZone { id: string; name: string; city: string | null; centreLat: number; centreLng: number; radiusKm: number; isActive: boolean }
@@ -196,6 +198,7 @@ export interface AdminDelivery {
   rider: { id: string | null; name: string | null; phone: string | null; vehicleType: string | null; vehicleNumber: string | null } | null;
   providerCostPaise: number | null; timeline: { status: string; label: string; source: string; note: string | null; at: string }[];
   createdAt: string; assignedAt: string | null; pickedUpAt: string | null; deliveredAt: string | null; storeName?: string | null; orderNumber?: string | null;
+  proofPhoto?: { takenAt: string } | null;
 }
 export interface AdminDeliveryDetail {
   delivery: AdminDelivery;
@@ -294,6 +297,7 @@ export const adminApi = {
   updateDeliveryZone: (zoneId: string, body: Omit<DeliveryZone, 'id'>) => put<{ zone: DeliveryZone }>(`/admin/delivery/zones/${zoneId}`, body),
   deliveries: (params: { status?: string; page?: number }) => send<{ deliveries: AdminDelivery[] }>({ method: "get", url: "/admin/delivery/requests", params }),
   delivery: (requestId: string) => get<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}`),
+  deliveryProofPhoto: (requestId: string) => get<{ url: string; expiresInSeconds: number }>(`/admin/delivery/requests/${requestId}/proof-photo`),
   assignDelivery: (requestId: string, riderId: string) => post<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}/assign`, { riderId }),
   cancelDelivery: (requestId: string, reason: string) => post<AdminDeliveryDetail>(`/admin/delivery/requests/${requestId}/cancel`, { reason }),
   riders: (params: { status?: string; search?: string; page?: number }) => send<{ riders: AdminRider[] }>({ method: "get", url: "/admin/riders", params }),

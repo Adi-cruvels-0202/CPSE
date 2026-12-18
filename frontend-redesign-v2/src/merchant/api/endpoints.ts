@@ -76,7 +76,7 @@ export const categoryApi = {
   list: (storeId: string) => api.get<{ categories: Category[] }>(`${store(storeId)}/categories`),
   create: (storeId: string, body: { name: string; description?: string | null }) =>
     api.post<{ category: Category }>(`${store(storeId)}/categories`, body),
-  update: (storeId: string, id: string, body: { name?: string; description?: string | null }) =>
+  update: (storeId: string, id: string, body: { name?: string; description?: string | null; coinsExcluded?: boolean }) =>
     api.patch<{ category: Category }>(`${store(storeId)}/categories/${id}`, body),
   activate: (storeId: string, id: string) => api.post<{ category: Category }>(`${store(storeId)}/categories/${id}/activate`),
   deactivate: (storeId: string, id: string) => api.post<{ category: Category }>(`${store(storeId)}/categories/${id}/deactivate`),

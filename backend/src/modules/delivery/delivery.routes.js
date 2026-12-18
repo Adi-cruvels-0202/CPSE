@@ -39,6 +39,12 @@ merchantDeliveryRouter.get(
   respond(async (req) => delivery.merchantDelivery(req.store, req.params.orderId)),
 );
 
+merchantDeliveryRouter.get(
+  '/:storeId/orders/:orderId/delivery/proof-photo',
+  ...ownStore({ params: orderParams }),
+  respond(async (req) => delivery.merchantProofPhoto(req.store, req.params.orderId)),
+);
+
 merchantDeliveryRouter.post(
   '/:storeId/orders/:orderId/delivery',
   ...ownStore({ params: orderParams, write: true }),
@@ -62,6 +68,14 @@ customerDeliveryRouter.get(
   validate({ params: z.object({ orderId: uuid('order') }).strict() }),
   refuseShopAccount,
   respond(async (req) => delivery.customerDelivery(req.customer.id, req.params.orderId)),
+);
+
+customerDeliveryRouter.get(
+  '/:orderId/delivery/proof-photo',
+  requireAuth,
+  validate({ params: z.object({ orderId: uuid('order') }).strict() }),
+  refuseShopAccount,
+  respond(async (req) => delivery.customerProofPhoto(req.customer.id, req.params.orderId)),
 );
 
 // ── Partner webhooks ────────────────────────────────────────────────────────
@@ -193,6 +207,13 @@ riderRouter.post(
   respond(async (req) => ({ delivery: await delivery.riderView(await delivery.pickedUp(req.rider, req.params.requestId, req.body)) })),
 );
 riderRouter.post(
+  '/deliveries/:requestId/proof-photo',
+  writeLimiter,
+  ...rider(deliveryParams),
+  receiveDocument,
+  respond(async (req) => ({ delivery: await delivery.riderView(await delivery.uploadProofPhoto(req.rider, req.params.requestId, req.file)) }), { created: true }),
+);
+riderRouter.post(
   '/deliveries/:requestId/delivered',
   writeLimiter,
   ...rider(deliveryParams),
@@ -243,6 +264,7 @@ adminDeliveryRouter.put(
       riderBasePaise: z.number().int().min(0).max(1_000_000).optional(),
       riderPerKmPaise: z.number().int().min(0).max(100_000).optional(),
       riderCancelPaise: z.number().int().min(0).max(1_000_000).optional(),
+      proofPhotoRequired: z.boolean().optional(),
     }).strict().refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),
   }),
   respond(async (req) => deliveryAdmin.updateSettings(req.admin, req.body)),
@@ -301,6 +323,11 @@ adminDeliveryRouter.get(
   '/requests/:requestId',
   requireAuth, validate({ params: requestParams }), requireAdmin, may('delivery.view'),
   respond(async (req) => deliveryAdmin.requestDetail(req.params.requestId)),
+);
+adminDeliveryRouter.get(
+  '/requests/:requestId/proof-photo',
+  requireAuth, validate({ params: requestParams }), requireAdmin, may('delivery.view'),
+  respond(async (req) => delivery.adminProofPhoto(req.params.requestId)),
 );
 adminDeliveryRouter.post(
   '/requests/:requestId/assign',

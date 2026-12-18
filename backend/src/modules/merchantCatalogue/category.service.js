@@ -11,7 +11,9 @@ import { slugify, firstFreeSlug } from '../../lib/slug.js';
  * listed under "all" (C-4).
  */
 
-const COLUMNS = 'id, store_id, name, slug, description, sort_order, is_active, created_at, updated_at';
+// Every column, so a column added later (coins_excluded, migration 0058) is
+// read when it exists and simply absent before the migration is applied.
+const COLUMNS = '*';
 const UNIQUE_VIOLATION = '23505';
 
 export const toMerchantCategory = (row, productCount = 0) => ({
@@ -21,6 +23,7 @@ export const toMerchantCategory = (row, productCount = 0) => ({
   description: row.description ?? null,
   isActive: row.is_active,
   sortOrder: row.sort_order,
+  coinsExcluded: row.coins_excluded === true,
   productCount,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -121,7 +124,7 @@ async function writeCategory(store, categoryId, patch) {
 }
 
 /** `PATCH …/categories/:categoryId`. The slug stays: it is in customer links. */
-export async function updateCategory(store, categoryId, { name, description }) {
+export async function updateCategory(store, categoryId, { name, description, coinsExcluded }) {
   await findStoreCategory(store, categoryId);
 
   const patch = {};
@@ -130,6 +133,7 @@ export async function updateCategory(store, categoryId, { name, description }) {
     patch.name = name;
   }
   if (description !== undefined) patch.description = description;
+  if (coinsExcluded !== undefined) patch.coins_excluded = coinsExcluded;
 
   return writeCategory(store, categoryId, patch);
 }

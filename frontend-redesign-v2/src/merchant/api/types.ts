@@ -83,6 +83,8 @@ export interface Category {
   description: string | null;
   isActive: boolean;
   sortOrder: number;
+  /** Customers cannot pay for this category's products with CPSE coins (migration 0058). */
+  coinsExcluded: boolean;
   productCount: number;
 }
 
@@ -122,6 +124,8 @@ export interface Product {
   trackInventory: boolean;
   lowStockThreshold: number | null;
   isActive: boolean;
+  /** Customers cannot pay for it with CPSE coins (migration 0058). */
+  coinsExcluded: boolean;
   pricePaise: number;
   images: ProductImage[];
   variants: Variant[];

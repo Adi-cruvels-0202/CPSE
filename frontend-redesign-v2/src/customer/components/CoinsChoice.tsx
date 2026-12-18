@@ -15,6 +15,8 @@ export type QuoteCoins = {
   discountPaise: number;
   canUse: boolean;
   reason: string | null;
+  /** Cart lines the shop keeps out of coin payments (migration 0058). */
+  excludedItemIds?: string[];
 };
 
 const REASONS: Record<string, string> = {
@@ -25,6 +27,12 @@ const REASONS: Record<string, string> = {
   not_with_coupons: "Coins cannot be combined with a coupon.",
   below_min_order: "This order is too small to use coins on.",
   below_min_redeem: "You need a few more coins to use them.",
+  items_excluded: "The shop does not take coins for the items in this order.",
+};
+
+const excludedNote = (coins: QuoteCoins) => {
+  const n = coins.excludedItemIds?.length ?? 0;
+  return n > 0 ? ` ${n === 1 ? "1 item" : `${n} items`} in this order can't be paid for with coins.` : "";
 };
 
 export function CoinsChoice({
@@ -58,6 +66,7 @@ export function CoinsChoice({
           {redeemCoins > 0 && coins.coinsUsed > 0
             ? `Using ${coins.coinsUsed} coins: ${formatPaise(coins.discountPaise)} off.`
             : `Up to ${max} coins (${formatPaise(max * coins.coinValuePaise)}) on this order.`}
+          {excludedNote(coins)}
         </span>
       </span>
     </label>

@@ -371,6 +371,13 @@ function ActiveDelivery({ delivery }: { delivery: RiderDelivery }) {
     onSuccess: () => { setCode(''); refresh(); showToast(atShop ? 'Picked up. Now head to the customer.' : 'Delivered. Well done!', 'success'); },
     onError: (err) => showToast(errorMessage(err), 'error'),
   });
+  const photo = useMutation({
+    mutationFn: (file: File) => riderApi.proofPhoto(delivery.id, file),
+    onSuccess: () => { refresh(); showToast('Photo saved.', 'success'); },
+    onError: (err) => showToast(errorMessage(err), 'error'),
+  });
+  // At the door: a photo first when admins require one (migration 0058).
+  const needsPhoto = !atShop && delivery.proofPhotoRequired && !delivery.proofPhoto;
   const release = useMutation({
     mutationFn: () => riderApi.cannotDeliver(delivery.id, reason.trim()),
     onSuccess: () => { refresh(); setGiveUp(false); showToast(atShop ? 'Released. It goes to another rider.' : 'Reported. The shop will decide what to do.', 'success'); },
@@ -385,11 +392,25 @@ function ActiveDelivery({ delivery }: { delivery: RiderDelivery }) {
       <Place title="Pick up" place={delivery.pickup} />
       <Place title="Deliver to" place={delivery.drop} />
       {delivery.collectCashPaise ? <p className="rider__cash">Collect cash {formatPaise(delivery.collectCashPaise)} at the door</p> : null}
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (/^\d{4}$/.test(code)) confirm.mutate(); }}>
+      {!atShop && (
+        <div className="stack">
+          <label className="input-label" htmlFor={`photo-${delivery.id}`}>
+            Photo of the parcel at the door{delivery.proofPhotoRequired ? ' (required)' : ' (optional)'}
+          </label>
+          <input id={`photo-${delivery.id}`} className="input-field" type="file" accept="image/*" capture="environment" disabled={photo.isPending}
+            onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) photo.mutate(file); }} />
+          <span className="tiny" aria-live="polite">
+            {photo.isPending ? 'Saving the photo…' : delivery.proofPhoto
+              ? `Photo saved at ${new Date(delivery.proofPhoto.takenAt).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}. Take another to replace it.`
+              : delivery.proofPhotoRequired ? 'Take the photo before entering the code.' : 'Helps if the customer later says it never arrived.'}
+          </span>
+        </div>
+      )}
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); if (/^\d{4}$/.test(code) && !needsPhoto) confirm.mutate(); }}>
         <label className="input-label" htmlFor={`code-${delivery.id}`}>{atShop ? 'Pickup code from the shop' : 'Code from the customer'}</label>
         <input id={`code-${delivery.id}`} className="input-field rider__code" inputMode="numeric" autoComplete="one-time-code" maxLength={4}
           value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))} placeholder="0000" />
-        <button type="submit" className="btn btn-primary rider__wide" disabled={confirm.isPending || code.length !== 4}>
+        <button type="submit" className="btn btn-primary rider__wide" disabled={confirm.isPending || code.length !== 4 || needsPhoto}>
           {atShop ? 'Picked up' : 'Delivered'}
         </button>
       </form>

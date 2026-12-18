@@ -4,6 +4,7 @@ import { Bike } from "lucide-react";
 import { endpoints } from "@/lib/cpse/endpoints";
 import { formatWhen } from "@/lib/cpse/orderStatus";
 import { cpse } from "@/customer/hooks";
+import { ProofPhoto } from "@/components/cpse/ProofPhoto";
 
 /**
  * CPSE delivery tracking (migration 0054): who is bringing the order, how far
@@ -53,6 +54,10 @@ export function DeliveryTracking({ orderId, onMoved }: { orderId: string; onMove
       ) : null}
       {status === "searching" || status === "requested" ? <p className="mt-2 text-sm text-muted-foreground">The shop has asked for a rider. You will see who is coming here.</p> : null}
       {status === "failed" ? <p className="mt-2 text-sm text-muted-foreground">The shop is arranging the delivery another way. They will keep you posted.</p> : null}
+      {delivery.proofPhoto ? (
+        <ProofPhoto className="mt-3 text-sm" takenAt={delivery.proofPhoto.takenAt}
+          load={cpse<{ url: string }>(() => endpoints.orders.deliveryPhoto(orderId))} />
+      ) : null}
       {delivery.timeline?.length ? (
         <ol className="mt-3 space-y-1 border-t border-dashed pt-3 text-sm">
           {delivery.timeline.filter((t: any) => t.status !== "requested").map((t: any, i: number) => (

@@ -3,6 +3,7 @@ import { internal } from '../../lib/errors.js';
 import { formatPaise } from '../../lib/pricing.js';
 import { segmentFor } from '../../lib/customerSegments.js';
 import { localDate } from '../../lib/khataAgeing.js';
+import { campaignBlock } from '../promotions/couponCampaigns.service.js';
 
 /**
  * Coupons and loyalty points at checkout — roadmap §5 P4 Coupons,
@@ -40,6 +41,9 @@ export const COUPON_REASON_MESSAGES = {
   used_up: 'That coupon has been fully used.',
   already_used: 'You have already used this coupon.',
   not_yours: 'That coupon belongs to someone else.',
+  // Coupon campaigns (migration 0061).
+  budget_used: 'This offer’s budget has been used up.',
+  campaign_over: 'This offer has ended.',
   min_order: 'Add more to your order to use this coupon.',
   not_delivery: 'Free delivery applies to delivery orders only.',
   audience_new: 'This coupon is for your first order at this store.',
@@ -166,16 +170,21 @@ export async function evaluateCoupon(coupon, { store, customerId, standing, subt
   if (!audienceOk) return refuse(`audience_${coupon.audience}`);
   if (subtotalPaise < coupon.min_order_paise) return refuse('min_order');
 
+  let result;
   if (coupon.discount_type === 'free_delivery') {
     if (fulfilmentMode !== 'delivery') return refuse('not_delivery');
-    return { applies: true, discountPaise: 0, waivedDeliveryPaise: deliveryFeePaise };
+    result = { applies: true, discountPaise: 0, waivedDeliveryPaise: deliveryFeePaise };
+  } else {
+    let discount =
+      coupon.discount_type === 'percent'
+        ? Math.floor((subtotalPaise * coupon.percent_off) / 100)
+        : coupon.amount_off_paise;
+    if (coupon.max_discount_paise !== null) discount = Math.min(discount, coupon.max_discount_paise);
+    result = { applies: true, discountPaise: Math.min(discount, subtotalPaise), waivedDeliveryPaise: 0 };
   }
-  let discount =
-    coupon.discount_type === 'percent'
-      ? Math.floor((subtotalPaise * coupon.percent_off) / 100)
-      : coupon.amount_off_paise;
-  if (coupon.max_discount_paise !== null) discount = Math.min(discount, coupon.max_discount_paise);
-  return { applies: true, discountPaise: Math.min(discount, subtotalPaise), waivedDeliveryPaise: 0 };
+  // Its campaign (if any) must still be running with room for this discount.
+  const blocked = await campaignBlock(coupon.id, result.discountPaise + result.waivedDeliveryPaise, now);
+  return blocked ? refuse(blocked) : result;
 }
 
 export const toPublicCoupon = (row) => ({

@@ -166,7 +166,8 @@ export interface ReviewView {
 
 // ── Platform rewards (CPSE coins) ───────────────────────────────────────────
 import type { CoinCampaign } from "@/merchant/components/rewards/CoinCampaigns";
-export type { CoinCampaign };
+import type { CouponCampaign } from "@/merchant/components/rewards/CouponCampaigns";
+export type { CoinCampaign, CouponCampaign };
 export interface RewardSettings {
   isActive: boolean; earnCoinsPer100: number; coinValuePaise: number; minOrderPaiseToEarn: number; maxCoinsPerOrder: number | null;
   firstOrderBonus: number; milestoneOrders: number | null; milestoneBonus: number; pendingDays: number; expiryDays: number | null;
@@ -327,6 +328,9 @@ export const adminApi = {
     patch<{ brand: VoucherBrand }>(`/admin/vouchers/brands/${brandId}`, body),
   voucherOrders: (params: { status?: string; page?: number }) => send<{ orders: VoucherOrder[] }>({ method: "get", url: "/admin/vouchers/orders", params }),
   checkVoucherOrder: (orderId: string) => post<{ order: VoucherOrder; outcome: string }>(`/admin/vouchers/orders/${orderId}/check`, {}),
+  couponCampaigns: () => get<{ campaigns: CouponCampaign[]; ready: boolean }>("/admin/coupons/campaigns"),
+  createCouponCampaign: (body: Record<string, unknown>) => post<{ campaign: CouponCampaign }>("/admin/coupons/campaigns", body),
+  updateCouponCampaign: (id: string, body: Record<string, unknown>) => patch<{ campaign: CouponCampaign }>(`/admin/coupons/campaigns/${id}`, body),
   platformCoupons: () => get<{ coupons: PlatformCoupon[] }>("/admin/coupons"),
   createPlatformCoupon: (body: Record<string, unknown>) => post<{ coupon: PlatformCoupon }>("/admin/coupons", body),
   updatePlatformCoupon: (couponId: string, body: Record<string, unknown>) => patch<{ coupon: PlatformCoupon }>(`/admin/coupons/${couponId}`, body),

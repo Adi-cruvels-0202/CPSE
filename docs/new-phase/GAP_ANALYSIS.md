@@ -76,7 +76,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Hubble catalogue, issuance, reconciliation, voucher wallet | ⏳ | Works on the mock provider (`0053_vouchers.sql`); `hubble.provider.js` to be confirmed with partner access |
 | Paying cash for part of a voucher | ❌ | Vouchers are coins-only today; the spec's "customer pays the rest" needs a real payment gateway |
 | Platform coupons, stacking with coins, referrals | ✅ | `0055_platform_coupons_and_referrals.sql` |
-| Seasonal, category and festival campaigns with **budgets** | ⚠️ | **Coin campaigns built** (`0060`, `feature/coin-campaigns`): double/N× and bonus coins, dates, shop types, cities, minimum order, per-customer limit, coin budget (locked, never overspent, refunds give it back). Still open: rupee budgets across discount coupons (part 2) |
+| Seasonal, category and festival campaigns with **budgets** | ✅ | Coin campaigns (`0060`): double/N× and bonus coins, dates, shop types, cities, minimum order, per-customer limit, coin budget. Coupon campaigns (`0061`, `feature/discount-campaigns`): coupons under one rupee budget, checked under a lock as each use is recorded; cancelled orders give it back |
 | Double-coins and region-specific campaigns; merchant-sponsored campaigns | ✅ | `0060`: CPSE campaigns by shop type and city; shops run their own, paid by the shop, after CPSE approves each one (value recorded per grant; collecting it from shops is not built yet) |
 | Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
 | Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
@@ -180,7 +180,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 
 | Item | Spec | Suggested approach | Estimate |
 |---|---|---|---|
-| Campaigns with budgets: part 2, discount campaigns | §3.8 | Coin campaigns are **built** (`0060`, `feature/coin-campaigns`). Left: group coupons under a campaign with one rupee budget, checked in `create_order` under a lock; spend = applied coupon redemptions | 2–3 days |
+| ~~Campaigns with budgets~~ | §3.8 | **Built**: coin campaigns (`0060`) and coupon campaigns (`0061`, `feature/discount-campaigns`). Open: collecting shop-funded coin value from shops | — |
 | ~~Product/category exclusions for coin redemption~~ | §3.5 | **Built** (`0058`, `feature/delivery-photo-coin-limits`): shops mark a category or product "No CPSE coins"; checkout caps coins on the other items and spreads the coin discount only over them. Open: removing items from a packed order does not yet give back the coin share (see below) | — |
 | ~~Proof-of-delivery photo~~ | §1.4 | **Built** (`0058`): CPSE riders photograph the parcel at the door (private storage, short-lived links for admin, shop and customer); admins can require it; a finished delivery's photo cannot be changed | — |
 | Coin share when a packed order shrinks | §3.5 | Removing items after packing keeps the whole order discount (0043/0049 adjust paths), so coins can end up on excluded items and no coins go back. Store each line's coin share and return the removed share in a new migration | 1–2 days |

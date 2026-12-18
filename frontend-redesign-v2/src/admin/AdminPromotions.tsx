@@ -6,6 +6,7 @@ import { formatPaise } from '@/merchant/lib/money';
 import { EmptyState, ErrorState, Pagination, Spinner, formatDateTime } from '@/merchant/components/common/ui';
 import { IconTag, IconUser } from '@/merchant/components/icons/Icons';
 import { adminApi, type PlatformCoupon } from './adminApi';
+import { CouponCampaigns } from '@/merchant/components/rewards/CouponCampaigns';
 
 /**
  * Admin → Rewards → CPSE coupons and Referrals (migration 0055). Platform
@@ -93,6 +94,19 @@ export function PlatformCoupons({ can, shopTypes }: { can: Can; shopTypes: Recor
           </table>
         </div>
       )}
+
+      <section className="card stack">
+        <h2 className="admin-section-title">Campaigns: coupons under one budget</h2>
+        <CouponCampaigns
+          queryKey={['admin-coupon-campaigns']}
+          load={() => adminApi.couponCampaigns()}
+          create={(body) => adminApi.createCouponCampaign(body)}
+          update={(id, body) => adminApi.updateCouponCampaign(id, body)}
+          coupons={rows.map((c) => ({ id: c.id, code: c.code }))}
+          editable={editable}
+          intro="Put CPSE coupons under one rupee budget (CPSE pays). Shops' own campaigns are theirs and are not listed here."
+        />
+      </section>
 
       {editable && (
         <form className="card stack" onSubmit={(e: FormEvent) => { e.preventDefault(); if (valueOk) create.mutate(); }}>

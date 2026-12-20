@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bike, KeyRound, Loader2, Wallet } from 'lucide-react';
+import { Logo } from '@/components/cpse/Logo';
+import { Field as CpseField } from '@/components/cpse/Field';
+import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/merchant/api/client';
 import { useToast } from '@/merchant/hooks/useToast';
 import { formatPaise } from '@/merchant/lib/money';
@@ -19,40 +23,86 @@ type Tab = 'offers' | 'active' | 'history' | 'earnings' | 'profile';
 const LOCATION_EVERY_MS = 60_000;
 
 export default function RiderApp() {
-  const [signedIn, setSignedIn] = useState(() => Boolean(readRiderSession()));
+  // Decided after mounting: the server cannot see this browser's session.
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => setSignedIn(Boolean(readRiderSession())), []);
+  if (signedIn === null) return <div className="min-h-screen" aria-busy="true" />;
   if (!signedIn) return <Welcome onSignedIn={() => setSignedIn(true)} />;
   return <Signed onSignedOut={() => setSignedIn(false)} />;
 }
 
 // ── Signing in and applying ─────────────────────────────────────────────────
 
+/** The same two-panel frame as the merchant and admin sign-in pages. */
 function Welcome({ onSignedIn }: { onSignedIn: () => void }) {
   const [mode, setMode] = useState<'login' | 'apply'>('login');
   return (
-    <main className="rider rider--welcome">
-      <header className="rider__brand">
-        <span className="rider__logo" aria-hidden="true">CPSE</span>
-        <h1>Deliver with CPSE</h1>
-        <p>Pick up orders from local shops and deliver them nearby. Get paid for every trip.</p>
-      </header>
-      <div className="rider__switch" role="tablist">
-        <button type="button" role="tab" aria-selected={mode === 'login'} onClick={() => setMode('login')}>Sign in</button>
-        <button type="button" role="tab" aria-selected={mode === 'apply'} onClick={() => setMode('apply')}>Become a rider</button>
-      </div>
-      {mode === 'login' ? <SignIn onSignedIn={onSignedIn} /> : <Apply onSignedIn={onSignedIn} />}
-    </main>
+    <div className="grid min-h-screen lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <aside className="relative hidden overflow-hidden bg-ink p-12 text-ink-foreground lg:flex lg:flex-col">
+        <div className="awning absolute inset-x-0 top-0 h-3 opacity-80" aria-hidden="true" />
+        <Logo tone="ink" suffix="Rider" />
+        <div className="mt-auto max-w-md">
+          <h1 className="font-display text-5xl font-extrabold leading-[1.02] tracking-tight">
+            Deliver for <span className="text-primary">your neighbourhood.</span>
+          </h1>
+          <p className="mt-5 text-lg text-ink-muted">Pick up orders from local shops and drop them nearby. Get paid for every trip.</p>
+          <ul className="mt-10 space-y-3 text-sm">
+            {([
+              [Bike, 'Take the trips you want, when you are online'],
+              [KeyRound, 'Pickup and drop codes keep every handover safe'],
+              [Wallet, 'See your earnings and bonuses as you go'],
+            ] as const).map(([Icon, text]) => (
+              <li key={text} className="flex items-center gap-3">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-sidebar-accent text-primary">
+                  <Icon size={18} />
+                </span>
+                {text}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
+      <main className="relative flex items-center justify-center px-5 py-24 sm:px-10 lg:py-10">
+        <div className="absolute left-5 top-8 sm:left-10 sm:top-10 lg:hidden">
+          <Logo suffix="Rider" />
+        </div>
+        <div className="w-full max-w-md">
+          <h2 className="text-3xl font-extrabold">{mode === 'login' ? 'Welcome back' : 'Become a CPSE rider'}</h2>
+          <p className="mt-1 text-muted-foreground">
+            {mode === 'login' ? 'Sign in to see delivery offers near you.' : 'Apply in a minute. Next you upload your ID, licence and vehicle papers.'}
+          </p>
+          {mode === 'login' ? <SignIn onSignedIn={onSignedIn} /> : <Apply onSignedIn={onSignedIn} />}
+          <div className="mt-8 space-y-2 border-t border-dashed pt-6 text-sm">
+            <p>
+              {mode === 'login' ? 'New here? ' : 'Already a rider? '}
+              <button type="button" className="font-bold text-primary-strong underline-offset-4 hover:underline" onClick={() => setMode(mode === 'login' ? 'apply' : 'login')}>
+                {mode === 'login' ? 'Become a rider' : 'Sign in'}
+              </button>
+            </p>
+            <p className="text-muted-foreground">
+              Here to shop? <a href="/v2/login" className="font-semibold text-foreground underline-offset-4 hover:underline">Customer sign in</a>
+              {' · '}
+              <a href="/v2/merchant/login" className="font-semibold text-foreground underline-offset-4 hover:underline">Merchant sign in</a>
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
 
 function Field({ id, label, children, hint }: { id: string; label: string; children: ReactNode; hint?: string }) {
   return (
-    <div className="input-wrapper">
-      <label className="input-label" htmlFor={id}>{label}</label>
+    <div className="space-y-1.5">
+      <label className="block text-sm font-semibold" htmlFor={id}>{label}</label>
       {children}
-      {hint && <span className="tiny">{hint}</span>}
+      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
     </div>
   );
 }
+
+const INPUT = 'h-12 w-full rounded-xl border border-input bg-paper px-4 text-base outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-border-strong focus:ring-2 focus:ring-ring/30';
+const ALERT = 'rounded-xl border border-destructive/40 bg-destructive-soft px-4 py-3 text-sm text-destructive';
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [email, setEmail] = useState('');
@@ -74,11 +124,14 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     }
   };
   return (
-    <form className="rider__card stack" onSubmit={submit}>
-      <Field id="r-email" label="Email"><input id="r-email" className="input-field" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-      <Field id="r-password" label="Password"><input id="r-password" className="input-field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
-      {error && <p className="rider__error" role="alert">{error}</p>}
-      <button type="submit" className="btn btn-primary rider__wide" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    <form className="mt-8 space-y-4" onSubmit={submit}>
+      {error && <p role="alert" className={ALERT}>{error}</p>}
+      <CpseField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" required autoComplete="email" autoFocus />
+      <CpseField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" required autoComplete="current-password" />
+      <Button type="submit" variant="ink" size="lg" className="w-full" disabled={busy}>
+        {busy ? <Loader2 className="animate-spin" /> : null}
+        {busy ? 'Signing in…' : 'Sign in'}
+      </Button>
     </form>
   );
 }
@@ -110,24 +163,27 @@ function Apply({ onSignedIn }: { onSignedIn: () => void }) {
       setBusy(false);
     }
   };
-  if (done) return <p className="rider__card" role="status">{done}</p>;
+  if (done) return <p className="mt-8 rounded-xl border bg-paper px-4 py-3 text-sm" role="status">{done}</p>;
   return (
-    <form className="rider__card stack" onSubmit={submit}>
-      <Field id="a-name" label="Full name"><input id="a-name" className="input-field" value={form.fullName} onChange={set('fullName')} required minLength={2} autoComplete="name" /></Field>
-      <Field id="a-phone" label="Mobile number"><input id="a-phone" className="input-field" inputMode="tel" value={form.phone} onChange={set('phone')} required pattern="\+?[0-9]{10,13}" autoComplete="tel" /></Field>
+    <form className="mt-8 space-y-4" onSubmit={submit}>
+      {error && <p role="alert" className={ALERT}>{error}</p>}
+      <CpseField label="Full name" value={form.fullName} onChange={set('fullName')} required minLength={2} autoComplete="name" />
+      <CpseField label="Mobile number" inputMode="tel" value={form.phone} onChange={set('phone')} required pattern="\+?[0-9]{10,13}" autoComplete="tel" placeholder="+91 98xxxxxxxx" />
       <Field id="a-vehicle" label="Vehicle">
-        <select id="a-vehicle" className="input-field" value={form.vehicleType} onChange={set('vehicleType')}>
+        <select id="a-vehicle" className={INPUT} value={form.vehicleType} onChange={set('vehicleType')}>
           {VEHICLES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
       </Field>
       {form.vehicleType !== 'bicycle' && (
-        <Field id="a-number" label="Vehicle number"><input id="a-number" className="input-field" value={form.vehicleNumber} onChange={set('vehicleNumber')} placeholder="PB10 AB 1234" maxLength={20} /></Field>
+        <CpseField label="Vehicle number" value={form.vehicleNumber} onChange={set('vehicleNumber')} placeholder="PB10 AB 1234" maxLength={20} />
       )}
-      <Field id="a-email" label="Email"><input id="a-email" className="input-field" type="email" value={form.email} onChange={set('email')} required autoComplete="email" /></Field>
-      <Field id="a-password" label="Password" hint="At least 8 characters."><input id="a-password" className="input-field" type="password" value={form.password} onChange={set('password')} required minLength={8} autoComplete="new-password" /></Field>
-      {error && <p className="rider__error" role="alert">{error}</p>}
-      <button type="submit" className="btn btn-primary rider__wide" disabled={busy}>{busy ? 'Sending…' : 'Apply'}</button>
-      <p className="tiny">Next you upload your ID, licence and vehicle papers. CPSE checks them before you can take orders.</p>
+      <CpseField label="Email" type="email" value={form.email} onChange={set('email')} required autoComplete="email" placeholder="you@example.com" />
+      <CpseField label="Password" type="password" hint="At least 8 characters." value={form.password} onChange={set('password')} required minLength={8} autoComplete="new-password" />
+      <Button type="submit" variant="ink" size="lg" className="w-full" disabled={busy}>
+        {busy ? <Loader2 className="animate-spin" /> : null}
+        {busy ? 'Sending…' : 'Apply'}
+      </Button>
+      <p className="text-xs text-muted-foreground">CPSE checks your documents before you can take orders.</p>
     </form>
   );
 }

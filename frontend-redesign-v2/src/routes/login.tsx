@@ -74,6 +74,12 @@ function LoginPage() {
               Admin sign in
             </a>
           </p>
+          <p>
+            Deliver with CPSE?{" "}
+            <a href="/v2/rider" className="font-bold text-foreground underline-offset-4 hover:underline">
+              Rider sign in
+            </a>
+          </p>
         </>
       }
     >

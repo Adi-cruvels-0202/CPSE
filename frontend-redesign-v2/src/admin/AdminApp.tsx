@@ -124,12 +124,15 @@ function AdminLoadingSkeleton({ fullPage = false }: { fullPage?: boolean }) {
 }
 
 export default function AdminApp() {
-  const [signedIn, setSignedIn] = useState(() => readAdminSession() !== null);
+  // The session lives in this browser only, so the server cannot know it: both
+  // render "unknown" first and the browser decides after mounting (no mismatch).
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => setSignedIn(readAdminSession() !== null), []);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [moreOpen, setMoreOpen] = useState(false);
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const me = useQuery({ queryKey: ['admin-me'], queryFn: () => adminApi.me(), enabled: signedIn, retry: false });
+  const me = useQuery({ queryKey: ['admin-me'], queryFn: () => adminApi.me(), enabled: signedIn === true, retry: false });
 
   useEffect(() => {
     // A token that is no longer an admin's (or expired past refresh) signs out here only.
@@ -146,6 +149,7 @@ export default function AdminApp() {
     setSignedIn(false);
   };
 
+  if (signedIn === null) return <AdminLoadingSkeleton fullPage />;
   if (!signedIn) return <AdminLogin onSignedIn={() => setSignedIn(true)} />;
   if (me.isLoading) return <AdminLoadingSkeleton fullPage />;
   if (me.error || !me.data) return <div className="admin-loading"><ErrorState error={me.error} onRetry={() => me.refetch()} /></div>;

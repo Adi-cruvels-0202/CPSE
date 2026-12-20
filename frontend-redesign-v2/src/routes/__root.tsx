@@ -125,9 +125,10 @@ function CartSync() {
 
 function AppFrame({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
-  // The merchant app and the admin console own their frames; everything else is the shop.
+  // The merchant app, the admin console and the rider app own their frames; everything else is the shop.
   if (pathname === "/merchant" || pathname.startsWith("/merchant/")) return <>{children}</>;
   if (pathname === "/admin" || pathname.startsWith("/admin/")) return <>{children}</>;
+  if (pathname === "/rider" || pathname.startsWith("/rider/")) return <>{children}</>;
   return <CustomerShell>{children}</CustomerShell>;
 }
 

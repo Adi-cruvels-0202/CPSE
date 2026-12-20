@@ -663,7 +663,7 @@ export function RidersPage({ can }: { can: Can }) {
         </div>
       </div>
       {list.isLoading ? <Spinner large /> : list.error ? <ErrorState error={list.error} onRetry={() => list.refetch()} /> : rows.length === 0 ? (
-        <EmptyState icon={<IconUser size={32} />} title="No riders here" description="Riders apply in the rider app at /rider." />
+        <EmptyState icon={<IconUser size={32} />} title="No riders here" description="Riders apply in the rider app. Approve them here once their documents are in." action={<a href="/v2/rider" target="_blank" rel="noreferrer" className="btn btn-secondary">Open the rider app</a>} />
       ) : (
         <div className="table-container table-scroll">
           <table className="table">

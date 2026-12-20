@@ -68,6 +68,10 @@ export function createApp() {
               'img-src': ["'self'", 'data:', 'https:'],
               'script-src': ["'self'", (req, res) => `'nonce-${res.locals.cspNonce}'`],
               'style-src': ["'self'", 'https:', "'unsafe-inline'", (req, res) => `'nonce-${res.locals.cspNonce}'`],
+              // With a nonce in style-src, browsers ignore 'unsafe-inline' there,
+              // which silently dropped every server-rendered style="…" attribute.
+              // Attributes cannot run code, so allow them on their own.
+              'style-src-attr': ["'unsafe-inline'"],
             },
           }
         : false,

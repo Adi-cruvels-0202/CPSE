@@ -144,6 +144,9 @@ export function CustomerShell({ children }: { children: ReactNode }) {
             <a href="/v2/merchant/login" className="flex items-center gap-1.5 font-semibold text-foreground hover:underline">
               <StoreIcon className="h-4 w-4" /> Run a shop? Merchant sign in
             </a>
+            <a href="/v2/rider" className="font-semibold text-foreground hover:underline">
+              Deliver with CPSE
+            </a>
           </div>
         </div>
       </footer>

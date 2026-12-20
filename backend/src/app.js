@@ -67,11 +67,10 @@ export function createApp() {
             directives: {
               'img-src': ["'self'", 'data:', 'https:'],
               'script-src': ["'self'", (req, res) => `'nonce-${res.locals.cspNonce}'`],
-              'style-src': ["'self'", 'https:', "'unsafe-inline'", (req, res) => `'nonce-${res.locals.cspNonce}'`],
-              // With a nonce in style-src, browsers ignore 'unsafe-inline' there,
-              // which silently dropped every server-rendered style="…" attribute.
-              // Attributes cannot run code, so allow them on their own.
-              'style-src-attr': ["'unsafe-inline'"],
+              // No nonce for styles: a nonce makes browsers ignore 'unsafe-inline',
+              // which blocked the <style> tags sonner (toasts) and vaul (drawers)
+              // add at runtime. Scripts keep the nonce; styles cannot run code.
+              'style-src': ["'self'", 'https:', "'unsafe-inline'"],
             },
           }
         : false,

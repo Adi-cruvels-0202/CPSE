@@ -154,7 +154,10 @@ export async function buildQuote(
   const coinShares = discountShares(offerPriced, coinCheck.coins.discountPaise, (line, index) =>
     coinExcluded.has(line.id) ? 0 : leftAfterBenefits(line, index),
   );
-  const purchasable = applyLineDiscounts(offerPriced, benefitShares.map((share, index) => share + coinShares[index]));
+  // Each line keeps its coin share too, so coins can come back for a line the
+  // shop cannot pack (migration 0062).
+  const purchasable = applyLineDiscounts(offerPriced, benefitShares.map((share, index) => share + coinShares[index]))
+    .map((line, index) => ({ ...line, coinDiscountPaise: coinShares[index] }));
   const priced = priceTotals({ lines: purchasable, store, fulfilmentMode, discountPaise });
   const totals = {
     ...priced,

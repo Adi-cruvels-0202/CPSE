@@ -6,6 +6,7 @@ import { STATUS_LABELS, ORDER_STATUSES } from '../orders/order.state.js';
 import { transitionOrder } from '../orders/order.service.js';
 import { refundViewForOrder, adjustmentRefundsForOrder, refundsForOrder, settleRefund } from '../refunds/refund.service.js';
 import { substitutionsForOrder } from '../substitutions/substitution.service.js';
+import { coinsReturnedFor } from '../rewards/rewards.service.js';
 
 /**
  * A merchant's orders — MERCHANT_API.md, Orders; MERCHANT_RULES §6.
@@ -172,7 +173,7 @@ async function findStoreOrder(store, orderId) {
 export async function getOrder(store, orderId) {
   const row = await findStoreOrder(store, orderId);
 
-  const [items, history, extra, refund, adjustments, substitutions] = await Promise.all([
+  const [items, history, extra, refund, adjustments, substitutions, coinsBack] = await Promise.all([
     supabaseAdmin
       .from('order_items')
       .select('id, product_id, variant_id, product_name, variant_name, sku, quantity, unit_price_paise, tax_percent, tax_paise, line_total_paise, created_at, is_active, replaced_by_substitution_id, ordered_quantity, unavailable_at')
@@ -187,11 +188,15 @@ export async function getOrder(store, orderId) {
     refundViewForOrder(row.id),
     adjustmentRefundsForOrder(row.id),
     substitutionsForOrder(row.id),
+    row.coins_redeemed > 0 ? coinsReturnedFor(row.id) : null,
   ]);
   if (items.error || history.error) throw internal('Could not load the order.');
 
+  const summary = summaryOf(row, extra);
   return {
-    ...summaryOf(row, extra),
+    ...summary,
+    // Coins the customer got back for lines that were not packed (0062).
+    ...(summary.coins && coinsBack ? { coins: { ...summary.coins, returned: coinsBack.coins, returnedDiscountPaise: coinsBack.discountPaise } } : {}),
     refund,
     refundAdjustments: adjustments,
     substitutions,

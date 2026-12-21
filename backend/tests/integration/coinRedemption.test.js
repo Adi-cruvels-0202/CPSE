@@ -181,6 +181,10 @@ describe('multi-shop checkout', () => {
     expect(placed.status).toBe(201);
     expect((await wallet(ctx.customer)).available).toBe(0);
     expect((await sql('select coins from reward_funding_records order by coins desc')).map((r) => r.coins)).toEqual([100, 50]);
+    // Each child order keeps its lines' coin shares (migration 0062).
+    const lineShares = await sql(`select o.coin_discount_paise as total, sum(i.coin_discount_paise)::int as lines
+      from orders o join order_items i on i.order_id = o.id group by o.id order by o.coin_discount_paise desc`);
+    expect(lineShares).toEqual([{ total: 2000, lines: 2000 }, { total: 1000, lines: 1000 }]);
     const [parent] = await sql('select amount_paise from payments where checkout_group_id is not null');
     expect(parent.amount_paise).toBe(ok.totals.totalPaise);
   });

@@ -1,4 +1,4 @@
-import { coinsForOrder } from '../rewards/rewards.service.js';
+import { coinsForOrder, coinsReturnedFor } from '../rewards/rewards.service.js';
 import { supabaseAdmin } from '../../lib/supabase.js';
 import { env } from '../../config/env.js';
 import { internal, notFound, conflict, unprocessable } from '../../lib/errors.js';
@@ -160,6 +160,7 @@ export async function createOrder(customerId, input, { idempotencyKey = null } =
       offer_id: line.offer?.id ?? null,
       list_unit_price_paise: line.listUnitPricePaise ?? null,
       discount_paise: line.discountPaise ?? 0,
+      coin_discount_paise: line.coinDiscountPaise ?? 0,
     })),
     payment: isOnline
       ? { provider: 'mock', amount_paise: totals.totalPaise, currency: 'INR', status: 'pending' }
@@ -271,6 +272,7 @@ export async function createCheckoutGroup(customerId, input, { idempotencyKey })
         tax_percent: line.taxPercent, tax_paise: line.taxPaise, line_total_paise: line.lineTotalPaise,
         offer_id: line.offer?.id ?? null, list_unit_price_paise: line.listUnitPricePaise ?? null,
         discount_paise: line.discountPaise ?? 0,
+        coin_discount_paise: line.coinDiscountPaise ?? 0,
       })),
       // Group RPC adds the one parent payment after every child order commits.
       payment: null,
@@ -693,7 +695,7 @@ async function itemCounts(orderIds) {
 export async function getOrder(customerId, orderId) {
   const row = await findOwnedOrder(customerId, orderId);
 
-  const [items, history, payment, refund, adjustments, substitutions, coins] = await Promise.all([
+  const [items, history, payment, refund, adjustments, substitutions, coins, returned] = await Promise.all([
     listOrderItems(row.id),
     listStatusHistory(row.id),
     latestPayment(row.id),
@@ -701,6 +703,7 @@ export async function getOrder(customerId, orderId) {
     refunds.adjustmentRefundsForOrder(row.id),
     substitutionsForOrder(row.id),
     coinsForOrder(row.id),
+    row.coins_redeemed > 0 ? coinsReturnedFor(row.id) : null,
   ]);
 
   if (row.checkout_group_id) {
@@ -708,8 +711,12 @@ export async function getOrder(customerId, orderId) {
     row.checkoutGroup = { ...group, orderCount: group.orders.length };
   }
 
-  // CPSE coins this order earned (migration 0050) and used (0052).
-  const used = row.coins_redeemed > 0 ? { used: row.coins_redeemed, usedDiscountPaise: row.coin_discount_paise } : {};
+  // CPSE coins this order earned (migration 0050), used (0052), and got back
+  // for lines the shop could not pack (0062).
+  const used = row.coins_redeemed > 0
+    ? { used: row.coins_redeemed, usedDiscountPaise: row.coin_discount_paise,
+      ...(returned ? { returned: returned.coins, returnedDiscountPaise: returned.discountPaise } : {}) }
+    : {};
   const coinInfo = coins || row.coins_redeemed > 0 ? { earned: coins?.earned ?? 0, reversed: coins?.reversed ?? 0, ...used } : null;
   return { ...toOrderDetail(row, { items, history, payment, refund, adjustments, substitutions }), coins: coinInfo };
 }

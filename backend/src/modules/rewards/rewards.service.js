@@ -399,6 +399,25 @@ export async function coinsForOrder(orderId) {
   }
 }
 
+/**
+ * Coins that came back because the shop could not pack a line (migration
+ * 0062). Extra information only: null when nothing came back, or before the
+ * migration is applied.
+ */
+export async function coinsReturnedFor(orderId) {
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('orders').select('coins_returned, coin_discount_returned_paise').eq('id', orderId).maybeSingle();
+    if (error) throw error;
+    return data?.coins_returned > 0 || data?.coin_discount_returned_paise > 0
+      ? { coins: data.coins_returned, discountPaise: data.coin_discount_returned_paise }
+      : null;
+  } catch (error) {
+    logger.warn('could not load returned coins for an order', { orderId, reason: error?.message ?? String(error) });
+    return null;
+  }
+}
+
 // ── Admin ───────────────────────────────────────────────────────────────────
 
 /** `GET /admin/rewards/wallets` — customers by name, email or phone, with their wallets. */

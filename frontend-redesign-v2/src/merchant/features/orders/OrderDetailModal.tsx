@@ -197,7 +197,12 @@ export default function OrderDetailModal({ storeId, orderId, onClose }: { storeI
               <div className="cart-summary" style={{ marginTop: 'var(--space-4)' }}>
                 <div className="cart-summary-row"><span>Subtotal</span><span>{formatPaise(order.totals.subtotalPaise)}</span></div>
                 {order.totals.discountPaise > 0 && <div className="cart-summary-row"><span>Discount</span><span>−{formatPaise(order.totals.discountPaise)}</span></div>}
-                {order.coins && order.coins.used > 0 && <div className="cart-summary-row tiny"><span>incl. {order.coins.used} CPSE coins</span><span>{formatPaise(order.coins.discountPaise)}</span></div>}
+                {order.coins && order.coins.used > 0 && (
+                  <div className="cart-summary-row tiny">
+                    <span>incl. {order.coins.used - (order.coins.returned ?? 0)} CPSE coins{order.coins.returned ? ` (${order.coins.returned} returned: items not packed)` : ''}</span>
+                    <span>{formatPaise(order.coins.discountPaise - (order.coins.returnedDiscountPaise ?? 0))}</span>
+                  </div>
+                )}
                 {order.totals.taxPaise > 0 && <div className="cart-summary-row"><span>GST</span><span>{formatPaise(order.totals.taxPaise)}</span></div>}
                 {(order.totals.deliveryFeePaise ?? 0) > 0 && <div className="cart-summary-row"><span>Delivery</span><span>{formatPaise(order.totals.deliveryFeePaise)}</span></div>}
                 <div className="cart-summary-row cart-total"><span>Total</span><span>{formatPaise(order.totals.totalPaise)}</span></div>

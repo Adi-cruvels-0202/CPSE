@@ -287,37 +287,22 @@ export interface AdminGoogleConnection {
 }
 export type GoogleCounts = Record<GoogleConnectionStatus | 'stalled', number>;
 
-export interface StatementWeek {
-  start: string;
-  endsOn: string;
-  isOver: boolean;
-}
-export interface RiderStatement {
-  rider: { id: string; name: string; phone: string };
-  trips: number;
-  tripsPaise: number;
-  bonusPaise: number;
-  otherPaise: number;
-  totalPaise: number;
-  carriedPaise: number;
-  duePaise: number;
-}
-export interface RiderStatementDetail {
-  week: StatementWeek;
-  statement: RiderStatement;
-  /** Unpaid corrections made after the week ended; not part of `duePaise`. */
-  laterCorrectionsPaise: number;
-  lines: {
-    id: string;
-    deliveryId: string | null;
-    kind: string;
-    amountPaise: number;
-    distanceKm: number | null;
-    note: string | null;
-    paid: boolean;
-    at: string;
-  }[];
-  payouts: { id: string; amountPaise: number; reference: string; note: string | null; at: string }[];
+/** Something that keeps failing (migration 0065). */
+export interface SystemAlert {
+  id: string;
+  kind: "job" | "delivery_partner" | "voucher_provider";
+  subject: string;
+  operation: string | null;
+  title: string;
+  failures: number;
+  lastError: string | null;
+  firstFailedAt: string;
+  lastFailedAt: string;
+  openedAt: string;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  resolvedAt: string | null;
+  resolution: "recovered" | "closed" | null;
 }
 
 export const adminApi = {
@@ -413,6 +398,19 @@ export const adminApi = {
   saveGoogleSettings: (isEnabled: boolean) => put<{ settings: GoogleSettings }>("/admin/google/settings", { isEnabled }),
   googleConnections: (params: { status?: string; page?: number }) =>
     send<{ connections: AdminGoogleConnection[]; counts: GoogleCounts }>({ method: "get", url: "/admin/google/connections", params }),
+  alertSummary: () =>
+    get<{
+      open: number;
+      unseen: number;
+      latest: { id: string; title: string } | null;
+      ready: boolean;
+    }>("/admin/alerts/summary"),
+  alerts: (params: { state?: string; page?: number }) =>
+    send<{ alerts: SystemAlert[]; ready: boolean }>({ method: "get", url: "/admin/alerts", params }),
+  acknowledgeAlert: (alertId: string) =>
+    post<{ alert: SystemAlert }>(`/admin/alerts/${alertId}/acknowledge`, {}),
+  closeAlert: (alertId: string, reason: string) =>
+    post<{ alert: SystemAlert }>(`/admin/alerts/${alertId}/close`, { reason }),
   team: () => get<Team>("/admin/admins"),
   addAdmin: (email: string, role: string) => post<Team>("/admin/admins", { email, role }),
   changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),

@@ -6,6 +6,7 @@ import { supabaseAdmin } from '../lib/supabase.js';
 import { logger } from '../lib/logger.js';
 import { env } from '../config/env.js';
 import { deliver } from '../lib/channels.js';
+import { recordResult } from '../lib/serviceHealth.js';
 import { reconcileRefunds } from '../modules/refunds/refund.service.js';
 import { expireOffers } from '../modules/offers/offer.service.js';
 import * as automation from '../modules/automation/automation.service.js';
@@ -73,6 +74,39 @@ async function expirePendingOrders() {
   return { expired: (data ?? []).length };
 }
 
+/** A run still open after this long was cut off (a crash or a deploy); no job takes near it. */
+const RUN_LOST_AFTER_MS = 60 * 60_000;
+
+/**
+ * Closes runs that never finished, and counts one against the job unless it
+ * has succeeded since: a deploy cutting off one run is normal, a job that
+ * takes the process down every time is not.
+ */
+export async function closeLostRuns({ now = new Date() } = {}) {
+  const { data, error } = await supabaseAdmin
+    .from('job_runs').select('id, job, started_at').eq('status', 'running')
+    .lt('started_at', new Date(now.getTime() - RUN_LOST_AFTER_MS).toISOString()).order('started_at', { ascending: false }).limit(200);
+  if (error) throw new Error(error.message);
+  const summary = { closed: 0, counted: 0 };
+  const newest = new Map();
+  for (const run of data ?? []) {
+    const { data: closed } = await supabaseAdmin
+      .from('job_runs').update({ status: 'failed', finished_at: now.toISOString(), error: 'The run never finished.' })
+      .eq('id', run.id).eq('status', 'running').select('id').maybeSingle();
+    if (!closed) continue;
+    summary.closed += 1;
+    if (!newest.has(run.job)) newest.set(run.job, run);
+  }
+  for (const [job, run] of newest) {
+    const { data: since } = await supabaseAdmin
+      .from('job_runs').select('id').eq('job', job).eq('status', 'succeeded').gt('started_at', run.started_at).limit(1);
+    if (since?.length) continue;
+    await recordResult({ kind: 'job', subject: job, ok: false, error: 'The run never finished.' });
+    summary.counted += 1;
+  }
+  return summary;
+}
+
 export const JOBS = [
   { name: 'expire-pending-orders', everySeconds: 300, run: expirePendingOrders },
   { name: 'reconcile-refunds', everySeconds: 120, run: (ctx) => reconcileRefunds(ctx) },
@@ -91,6 +125,7 @@ export const JOBS = [
   { name: 'support-escalation', everySeconds: 900, run: escalateUnanswered },
   { name: 'abandoned-carts', everySeconds: 3600, run: recordAbandonedCarts },
   { name: 'notification-deliveries', everySeconds: 60, run: runDeliveries },
+  { name: 'job-health', everySeconds: 600, run: closeLostRuns },
 ];
 
 const holder = `${process.pid}-${randomUUID().slice(0, 8)}`;
@@ -110,6 +145,7 @@ export async function runJob(job, { now = new Date(), force = false } = {}) {
   try {
     const summary = await job.run({ now });
     if (run) await supabaseAdmin.from('job_runs').update({ status: 'succeeded', finished_at: new Date().toISOString(), summary }).eq('id', run.id);
+    await recordResult({ kind: 'job', subject: job.name, ok: true });
     return summary;
   } catch (error) {
     logger.error('job failed', { job: job.name, reason: error?.message });
@@ -119,6 +155,7 @@ export async function runJob(job, { now = new Date(), force = false } = {}) {
         .update({ status: 'failed', finished_at: new Date().toISOString(), error: String(error?.message ?? error).slice(0, 1000) })
         .eq('id', run.id);
     }
+    await recordResult({ kind: 'job', subject: job.name, ok: false, error: error?.message ?? error });
     return { error: String(error?.message ?? error) };
   }
 }

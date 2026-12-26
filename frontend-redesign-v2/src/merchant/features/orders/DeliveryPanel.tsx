@@ -59,7 +59,7 @@ export function DeliveryPanel({ storeId, orderId, onChanged }: { storeId: string
   });
 
   if (query.isLoading || !query.data) return null;
-  const { delivery, canRequest, deliveryOn } = query.data;
+  const { delivery, canRequest, deliveryOn, preference } = query.data;
   if (!deliveryOn && !delivery) return null;
   const open = delivery && DELIVERY_OPEN.includes(delivery.status);
   const beforePickup = delivery && ['requested', 'searching', 'assigned'].includes(delivery.status);
@@ -72,7 +72,13 @@ export function DeliveryPanel({ storeId, orderId, onChanged }: { storeId: string
       </div>
 
       {!delivery && (
-        <p className="tiny">Ask CPSE for a rider when the order is packed or nearly ready. You will see who is coming and the code to give them.</p>
+        <p className="tiny">
+          {preference === 'cpse' && canRequest
+            ? 'We ask for a rider by itself when you start preparing. You can also ask now.'
+            : preference === 'own'
+              ? 'You deliver this one yourself. Can’t this time? Ask CPSE for a rider.'
+              : 'Ask CPSE for a rider when the order is packed or nearly ready. You will see who is coming and the code to give them.'}
+        </p>
       )}
 
       {delivery && (
@@ -103,7 +109,7 @@ export function DeliveryPanel({ storeId, orderId, onChanged }: { storeId: string
 
       <div className="delivery-panel__actions">
         {canRequest && (
-          <button type="button" className="btn btn-primary" disabled={request.isPending} onClick={() => request.mutate()}>
+          <button type="button" className={`btn ${preference === 'own' && !delivery ? 'btn-secondary' : 'btn-primary'}`} disabled={request.isPending} onClick={() => request.mutate()}>
             <IconTruck size={16} /> {request.isPending ? 'Finding a rider…' : delivery ? 'Ask for a rider again' : 'Request CPSE delivery'}
           </button>
         )}

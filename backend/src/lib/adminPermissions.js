@@ -27,6 +27,9 @@ export const PERMISSIONS = Object.freeze([
   'payouts.manage',
   'google.view',
   'google.manage',
+  // Jobs and partners that keep failing (0065).
+  'alerts.view',
+  'alerts.manage',
   'admins.manage',
 ]);
 
@@ -35,14 +38,16 @@ export const ROLES = Object.freeze({
   operations: [
     'overview.view', 'stores.view', 'stores.review', 'stores.unpublish', 'accounts.view', 'support.handle', 'log.view',
     'rewards.view', 'delivery.view', 'delivery.manage', 'delivery.reports', 'riders.manage', 'google.view', 'google.manage',
+    'alerts.view', 'alerts.manage',
   ],
   finance: [
     'overview.view', 'stores.view', 'accounts.view', 'log.view', 'rewards.view', 'rewards.configure', 'rewards.adjust',
     'vouchers.manage', 'reconciliation.view', 'delivery.view', 'delivery.reports', 'payouts.manage',
+    'alerts.view', 'alerts.manage',
   ],
   support: [
     'overview.view', 'stores.view', 'accounts.view', 'accounts.suspend', 'support.handle', 'log.view', 'rewards.view', 'delivery.view',
-    'google.view',
+    'google.view', 'alerts.view',
   ],
 });
 

@@ -7,6 +7,7 @@ import { distanceKm, mapsLink, travelMinutes } from '../../lib/geo.js';
 import { transitionOrder } from '../orders/order.service.js';
 import { emitToStore } from '../notifications/merchantNotification.service.js';
 import { emit as emitToCustomer } from '../notifications/notification.service.js';
+import { recordResult } from '../../lib/serviceHealth.js';
 import { partner, EXTERNAL, ProviderUnavailable } from './providers/index.js';
 
 /**
@@ -300,7 +301,7 @@ export async function requestDelivery(store, orderId, { by = 'merchant' } = {}) 
     .single();
   if (insertError?.code === '23505') return { delivery: await merchantView(await openRequestFor(order.id)) };
   fail(insertError, 'Could not request the delivery.');
-  await history(created.id, null, 'requested', by === 'admin' ? 'admin' : 'merchant');
+  await history(created.id, null, 'requested', by);
 
   await dispatch(created);
   return { delivery: await merchantView(await requestRow(created.id)) };
@@ -352,6 +353,10 @@ async function dispatch(row, { exclude = [] } = {}) {
       try {
         q = await partner(p.code).quote({ reference: row.id, ...pointsOf(row), distanceKm: num(row.distance_km) });
       } catch (error) {
+        // Switched on in Admin but not usable here: no call was made, so count it.
+        if (error?.code === 'DELIVERY_PROVIDER_UNAVAILABLE') {
+          await recordResult({ kind: 'delivery_partner', subject: p.code, operation: 'quote', ok: false, error: error.message });
+        }
         q = { serviceable: false, reason: error?.message ?? 'The partner did not answer.' };
       }
     }
@@ -690,7 +695,15 @@ async function cancelRequest(row, { reason, source }) {
       if (!cancelled && source === 'merchant') throw conflict(`${PROVIDER_LABELS[row.provider]} has already picked it up and cannot cancel now.`);
     } catch (error) {
       if (error instanceof AppError) throw error;
-      logger.warn('partner cancel failed; recorded as cancelled here', { requestId: row.id, reason: error?.message });
+      // No answer is not "cancelled": a courier may still be on the way, and a
+      // closed request would let the shop book a second one. Only an admin, who
+      // can call the partner, may close it anyway. An ended order is tried again
+      // by reconcile().
+      if (source !== 'admin') {
+        logger.warn('partner cancel failed; left open', { requestId: row.id, reason: error?.message });
+        throw new AppError(503, 'PARTNER_UNREACHABLE', `${PROVIDER_LABELS[row.provider]} could not be reached, so the delivery is not cancelled yet. Try again in a few minutes, or ask CPSE support.`);
+      }
+      logger.warn('partner cancel failed; an admin closed it here', { requestId: row.id, reason: error?.message });
     }
   }
   await supabaseAdmin.from('delivery_assignments').update({ status: 'cancelled', responded_at: new Date().toISOString() })
@@ -733,13 +746,15 @@ export async function afterOrderEnded(orderId) {
 export async function merchantDelivery(store, orderId) {
   const { data: order } = await supabaseAdmin.from('orders').select('id, status, fulfilment_mode').eq('id', orderId).eq('store_id', store.id).maybeSingle();
   if (!order) throw notFound('Order');
-  const s = await settings();
+  const [s, preference] = await Promise.all([settings(), import('./preference.service.js').then((m) => m.preferenceOf(store.id))]);
   const row = await latestRequestFor(orderId);
   const open = row && OPEN.includes(row.status);
   return {
     delivery: row ? await merchantView(row) : null,
     canRequest: s.isActive && order.fulfilment_mode === 'delivery' && !open && ['accepted', 'preparing', 'out_for_delivery'].includes(order.status),
     deliveryOn: s.isActive,
+    // The shop's saved choice (migration 0068): ask | cpse | own.
+    preference,
   };
 }
 

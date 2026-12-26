@@ -269,6 +269,10 @@ async function act(store, orderId, action, toStatus, { note = null, patch = {} }
     }
   }
   await transitionOrder(row, toStatus, { changedBy: 'store', note, patch });
+  if (toStatus === 'preparing') {
+    const { afterPreparing } = await import('../delivery/preference.service.js');
+    await afterPreparing(store, row);
+  }
   return getOrder(store, orderId);
 }
 

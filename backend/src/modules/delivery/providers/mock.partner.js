@@ -58,6 +58,7 @@ export function makeMockPartner({ code, basePaise, perKmPaise, speedKmph, maxKm 
     },
 
     async cancel({ reference }) {
+      if (mode === 'down') throw new ProviderUnavailable(`${code} did not answer (mock).`);
       const b = bookings.get(reference);
       if (!b) return { cancelled: true };
       if (['PICKED_UP', 'IN_TRANSIT', 'DELIVERED'].includes(b.providerStatus)) return { cancelled: false };

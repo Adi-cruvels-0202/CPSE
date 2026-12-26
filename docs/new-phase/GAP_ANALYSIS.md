@@ -56,7 +56,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 |---|---|---|
 | Permanent storefront URL `/store/<slug>` | ✅ | Phase 1: old slugs are kept in `store_slug_history` (`0056`), still open the shop, and can't be taken by another shop; V2 moves the address bar to the current slug |
 | Storefront content (name, logo, address, hours, catalogue, availability, prices, delivery/pickup, ordering) | ✅ | Existing shop page |
-| Storefront: payment options and support details | ⚠️ | Check that both are visible on the shop page |
+| Storefront: payment options and support details | ✅ | "Ways to pay" and "Need help? Ask the shop" (phone, email) on `/v2/store/<slug>`, from the shop's own settings |
 | "Connect your shop to Google Maps" onboarding step | ✅ | Phase 1: prompt on V2 store settings, guided checklist |
 | Option A (not listed) and Option B (already listed) flows | ✅ | Phase 1: guided, merchant-reported; no Google API calls |
 | Merchant dashboard Google section | ✅ | V2 *Store → Google Maps* tab |
@@ -91,7 +91,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | OAuth token protection | ❌ | Needed for Google (§3.3 below) |
 | **Financial reconciliation module** (spec §4.3) | ❌ | Data exists (`reward_funding_records`, `rider_earnings`, `rider_payouts`, `voucher_orders`), but there's no admin screen bringing it together |
 | Monitoring and error reporting | ⚠️ | Logs and `job_runs` only; no alerts |
-| Merchant app: delivery preferences | ⚠️ | Shops choose per order (request CPSE delivery or deliver themselves); no saved preference |
+| Merchant app: delivery preferences | ✅ | Store setup → Pickup & delivery: ask each time, always request CPSE delivery (asked for when preparing starts), or the shop delivers (`0068`). Each order can still go either way |
 
 ---
 
@@ -188,7 +188,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
 | Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |
 | Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
-| Monitoring alerts | §4.4 | Alert admins on failing jobs and provider errors | 1–2 days |
+| ~~Monitoring alerts~~ | §4.4 | **Built** (`0065`, `feature/monitoring-alerts`) | — |
 
 **Google Maps:** Phase 1 is about 4–5 days. Phase 2 is about 6–8 days after Google approval. Phase 3 is about 5–7 days, depending on permissions.
 

@@ -1437,7 +1437,7 @@ called off) is separate from the customer's delivery fee.
 | `GET /merchant/stores/:storeId/orders/:orderId/delivery` | Bearer, merchant. `{ delivery \| null, canRequest, deliveryOn }`. `delivery`: `{ id, orderId, storeId, status, statusLabel, provider, providerLabel, distanceKm, failureReason, cancelReason, bookingRef, pickupOtp (until pickup), rider: { id, name, phone, vehicleType, vehicleNumber } \| null, providerCostPaise, timeline: [{ status, label, source, note, at }], createdAt, assignedAt, pickedUpAt, deliveredAt, proofPhoto: { takenAt } \| null }`. The customer and admin views share `proofPhoto`. |
 | `POST /merchant/stores/:storeId/orders/:orderId/delivery` | Bearer, merchant. No body. Accepted / preparing / out-for-delivery delivery orders. Idempotent: an open request is returned as it is. `{ delivery }`. Off: **409 `DELIVERY_OFF`**; no shop location: **422 `STORE_LOCATION_MISSING`**. Nothing available ends `failed` with `failureReason`; ask again later. |
 | `GET /merchant/stores/:storeId/orders/:orderId/delivery/proof-photo` | Bearer, merchant, own store's order only. `{ url, expiresInSeconds }`; **404** when there is no photo. |
-| `POST /merchant/stores/:storeId/orders/:orderId/delivery/cancel` | Bearer, merchant. `{ reason }`. Before pickup only (**409** after). A rider who had accepted is paid `riderCancelPaise`. |
+| `POST /merchant/stores/:storeId/orders/:orderId/delivery/cancel` | Bearer, merchant. `{ reason }`. Before pickup only (**409** after). A partner that does not answer: **503 `PARTNER_UNREACHABLE`**, and the delivery stays open. A rider who had accepted is paid `riderCancelPaise`. |
 | `GET /orders/:orderId/delivery` | Bearer, customer. `{ delivery \| null }`: the shared fields plus `dropOtp` (while a rider has it) and `rider: { name (first name), phone (masked), vehicleType }`. |
 | `GET /orders/:orderId/delivery/proof-photo` | Bearer, customer, own order only (else **404**). `{ url, expiresInSeconds }`: a short-lived link to the rider's photo at the door; **404** when there is none. |
 | `POST /delivery/webhooks/:provider` | Public; `rapido` or `uber_direct`. Signed by the partner (mock: `x-cpse-signature`, HMAC-SHA256 of the raw body with `DELIVERY_WEBHOOK_SECRET`). Stored once per event id (a repeat answers `{ received: true, duplicate: true }`); a bad signature is stored and refused **401**. Statuses never move backwards. |
@@ -1542,3 +1542,20 @@ Google Maps) or `existing_listing`.
 | `GET /admin/google/settings` | Bearer, admin (`google.view`). `{ settings: { isEnabled } }`. |
 | `PUT /admin/google/settings` | Bearer, admin (`google.manage`). `{ isEnabled }` → `{ settings }`. Logged. |
 | `GET /admin/google/connections` | Bearer, admin (`google.view`). `?status=in_progress\|pending_verification\|verified\|disconnected\|stalled`. Paged, oldest change first. Shops that have started only. `{ connections: [{ store: { id, name, slug, city, isPublished }, status, path, mapsUrl, storefrontLinked, storefrontLinkOutdated, statusChangedAt, updatedAt, stalled }], counts: { in_progress, pending_verification, verified, disconnected, stalled } }`. `stalled`: in progress or waiting for Google with no change for 14 days. |
+
+### Monitoring alerts (migration 0065)
+
+A background job, a delivery partner or a voucher provider that fails three
+times in a row opens one alert. Partners are counted per operation (quotes,
+bookings, cancellations, status checks, issuing). "Not serviceable" is an
+answer, not a failure. An alert closes by itself on the next success
+(`resolution: recovered`). Admins who can see alerts also get an email when
+`NOTIFY_CHANNEL_PROVIDER` is set up. `ready: false` means the migration has
+not been applied yet, so nothing is recorded.
+
+| | |
+|---|---|
+| `GET /admin/alerts` | Bearer, admin (`alerts.view`). `?state=open\|resolved\|all` (default `open`), paged (max 50), newest first. `{ alerts: [{ id, kind: job\|delivery_partner\|voucher_provider, subject, operation, title, failures, lastError, firstFailedAt, lastFailedAt, openedAt, acknowledgedAt, acknowledgedBy, resolvedAt, resolution: recovered\|closed }], ready }`. |
+| `GET /admin/alerts/summary` | Bearer, admin (`alerts.view`). `{ open, unseen, latest: { id, title } \| null, ready }`. `unseen`: open and not acknowledged. |
+| `POST /admin/alerts/:alertId/acknowledge` | Bearer, admin (`alerts.manage`). `{}` → `{ alert }`. It stays open until it recovers. Already closed: **409**. Logged. |
+| `POST /admin/alerts/:alertId/close` | Bearer, admin (`alerts.manage`). `{ reason }` → `{ alert }`. Starts the count again. Already closed: **409**. Logged. |

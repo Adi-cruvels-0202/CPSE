@@ -90,7 +90,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Merchant isolation, audit log, rate limiting, webhook signatures, idempotency | ✅ | Existing patterns used by the new modules |
 | OAuth token protection | ❌ | Needed for Google (§3.3 below) |
 | **Financial reconciliation module** (spec §4.3) | ❌ | Data exists (`reward_funding_records`, `rider_earnings`, `rider_payouts`, `voucher_orders`), but there's no admin screen bringing it together |
-| Monitoring and error reporting | ⚠️ | Logs and `job_runs` only; no alerts |
+| Monitoring and error reporting | ✅ | Admin → Alerts and an email when a background job, delivery partner or voucher provider fails 3 times in a row; closes itself on recovery (`0065`). No outside error-tracking service |
 | Merchant app: delivery preferences | ⚠️ | Shops choose per order (request CPSE delivery or deliver themselves); no saved preference |
 
 ---
@@ -188,7 +188,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
 | Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |
 | Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
-| Monitoring alerts | §4.4 | Alert admins on failing jobs and provider errors | 1–2 days |
+| ~~Monitoring alerts~~ | §4.4 | **Built** (`0065`, `feature/monitoring-alerts`) | — |
 
 **Google Maps:** Phase 1 is about 4–5 days. Phase 2 is about 6–8 days after Google approval. Phase 3 is about 5–7 days, depending on permissions.
 

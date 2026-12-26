@@ -248,6 +248,25 @@ describe('partners', () => {
 });
 
 describe('cancelling a delivery', () => {
+  it('no answer from the partner is not a cancellation: it stays open, and no second courier is booked', async () => {
+    const ctx = await setup({ partners: ['rapido', 'uber_direct'] });
+    const { delivery } = expectStatus(await request(ctx), 200);
+    __mocks[delivery.provider].__setMode('down');
+    const refused = await call('post', `${ctx.base}/delivery/cancel`, ctx.shop.merchant, { reason: 'Customer will collect' });
+    expect(refused.status).toBe(503);
+    expect(refused.body.error.code).toBe('PARTNER_UNREACHABLE');
+    expect((await merchantView(ctx)).delivery.status).toBe('assigned');
+    expect((await merchantView(ctx)).canRequest).toBe(false);
+
+    // The order itself can still be cancelled; the job calls the courier off once the partner answers.
+    expectStatus(await call('post', `${ctx.base}/cancel`, ctx.shop.merchant, { reason: 'Customer called to cancel' }), 200);
+    expect((await merchantView(ctx)).delivery.status).toBe('assigned');
+    __mocks[delivery.provider].__setMode('normal');
+    await reconcile({ now: new Date(Date.now() + 60_000) });
+    expect((await merchantView(ctx)).delivery.status).toBe('cancelled');
+    expect(__mocks[delivery.provider].__booking(delivery.id).providerStatus).toBe('CANCELLED');
+  });
+
   it('the shop can cancel before pickup; the rider who accepted is paid for the trip', async () => {
     const ctx = await setup();
     const rider = await newRider();

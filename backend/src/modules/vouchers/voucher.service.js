@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '../../lib/supabase.js';
 import { AppError, conflict, internal, notFound, unprocessable } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
+import { recordResult } from '../../lib/serviceHealth.js';
 import { recordAdminAction } from '../admin/adminLog.js';
 import { getSettings, myRewards } from '../rewards/rewards.service.js';
 import { voucherProvider, defaultProviderName, ProviderUnavailable } from './providers/index.js';
@@ -134,7 +135,15 @@ async function orderRow(id) {
 export async function buy(customer, { brandId, valuePaise, idempotencyKey }) {
   // Refuse before taking any coins if this brand's provider cannot be reached at all.
   const { data: brand } = await supabaseAdmin.from('voucher_brands').select('provider').eq('id', brandId).maybeSingle();
-  if (brand) voucherProvider(brand.provider);
+  if (brand) {
+    try {
+      voucherProvider(brand.provider);
+    } catch (error) {
+      // On sale but not usable: no call was made, so count it here.
+      await recordResult({ kind: 'voucher_provider', subject: brand.provider, operation: 'issue', ok: false, error: error.message });
+      throw error;
+    }
+  }
   const { data, error } = await supabaseAdmin.rpc('create_voucher_order', {
     p_customer_id: customer.id,
     p_brand_id: brandId,
@@ -252,8 +261,16 @@ async function reconcileOne(row, { now, force = false }) {
   if (row.status !== 'issuing') return row.status;
   if (!force && row.last_attempt_at && now - new Date(row.last_attempt_at) < RETRY_AFTER_MS) return 'issuing';
   let answer;
+  let provider;
   try {
-    answer = await voucherProvider(row.provider).status({ reference: row.id });
+    provider = voucherProvider(row.provider);
+  } catch (error) {
+    // Coins are held and nobody can be asked: that is a failure, not a quiet wait.
+    await recordResult({ kind: 'voucher_provider', subject: row.provider, operation: 'status', ok: false, error: error.message });
+    return 'issuing';
+  }
+  try {
+    answer = await provider.status({ reference: row.id });
   } catch (error) {
     if (!(error instanceof ProviderUnavailable)) logger.warn('voucher status check failed', { voucherOrderId: row.id, reason: error?.message });
     return 'issuing';

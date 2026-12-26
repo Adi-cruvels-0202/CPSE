@@ -36,6 +36,16 @@ export interface RiderEarnings {
   payouts: { id: string; amountPaise: number; earningsCount: number; reference: string; note: string | null; at: string }[];
 }
 
+/** One Monday-to-Sunday week of pay (migration 0068), India time. */
+export interface RiderWeek {
+  start: string;
+  endsOn: string;
+  isOver: boolean;
+  trips: number;
+  totalPaise: number;
+  unpaidPaise: number;
+}
+
 /** Today's bonuses (migration 0059), India time. */
 export interface RiderBonus {
   id: string; name: string; kind: 'peak' | 'daily_target'; amountPaise: number; startTime: string | null; endTime: string | null;
@@ -149,5 +159,6 @@ export const riderApi = {
   delivered: (id: string, otp: string) => post<{ delivery: RiderDelivery }>(`/rider/deliveries/${id}/delivered`, { otp }),
   cannotDeliver: (id: string, reason: string) => post<{ released: boolean; status: string | null }>(`/rider/deliveries/${id}/cannot-deliver`, { reason }),
   earnings: (page = 1) => send<RiderEarnings>({ method: 'GET', url: '/rider/earnings', params: { page } }),
+  statements: () => get<{ weeks: RiderWeek[]; ready: boolean }>("/rider/statements"),
   incentives: () => get<{ date: string; bonuses: RiderBonus[] }>('/rider/incentives'),
 };

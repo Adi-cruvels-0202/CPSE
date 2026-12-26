@@ -6,6 +6,7 @@ import { formatPaise } from '@/merchant/lib/money';
 import { EmptyState, ErrorState, Modal, PageHeader, Pagination, Spinner, SubTabs, formatDateTime } from '@/merchant/components/common/ui';
 import { IconTag, IconUser } from '@/merchant/components/icons/Icons';
 import { ProofPhoto } from '@/components/cpse/ProofPhoto';
+import { RiderStatements } from "./RiderStatements";
 import { adminApi, type AdminRider, type DeliveryProvider, type DeliverySettings, type DeliveryZone, type ReportFigures, type ReportQuery, type RiderIncentive } from './adminApi';
 
 /**
@@ -634,6 +635,29 @@ function Zones({ zones, editable }: { zones: DeliveryZone[]; editable: boolean }
 const RIDER_TONE: Record<string, string> = { applied: 'badge-warning', approved: 'badge-success', rejected: 'badge-danger', suspended: 'badge-danger' };
 
 export function RidersPage({ can }: { can: Can }) {
+  const [tab, setTab] = useState<"riders" | "pay">("riders");
+  return (
+    <div>
+      <PageHeader
+        title="Riders"
+        subtitle="Applications, approvals, who is online, and weekly pay."
+      />
+      {can("payouts.manage") && (
+        <SubTabs
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "riders", label: "Riders" },
+            { value: "pay", label: "Weekly pay" },
+          ]}
+        />
+      )}
+      {tab === "pay" ? <RiderStatements /> : <RiderList can={can} />}
+    </div>
+  );
+}
+
+function RiderList({ can }: { can: Can }) {
   const [status, setStatus] = useState('applied');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -645,7 +669,6 @@ export function RidersPage({ can }: { can: Can }) {
   const rows: AdminRider[] = list.data?.data.riders ?? [];
   return (
     <div>
-      <PageHeader title="Riders" subtitle="Applications, approvals, who is online, and payouts." />
       <div className="filters-bar">
         <div className="input-wrapper">
           <label className="input-label" htmlFor="rd-status">Status</label>
@@ -693,10 +716,17 @@ function RiderModal({ id, can, onClose }: { id: string; can: Can; onClose: () =>
   const detail = useQuery({ queryKey: ['admin-rider', id], queryFn: () => adminApi.rider(id) });
   const [reason, setReason] = useState('');
   const [reference, setReference] = useState('');
+  // Once weekly pay is on, it is the only place to pay from: two amounts for one rider invite paying the wrong one.
+  const weekly = useQuery({
+    queryKey: ["admin-rider-statements", "last", 1],
+    queryFn: () => adminApi.riderStatements({ page: 1 }),
+    enabled: can("payouts.manage"),
+  });
+  const weeklyReady = weekly.data?.data.ready;
   const [fix, setFix] = useState({ amount: '', note: '', key: crypto.randomUUID() });
   const refresh = (data: unknown) => {
     queryClient.setQueryData(['admin-rider', id], data);
-    for (const k of ['admin-riders', 'admin-delivery-summary', 'admin-log']) queryClient.invalidateQueries({ queryKey: [k] });
+    for (const k of ['admin-riders', 'admin-delivery-summary', 'admin-log', 'admin-rider-statements', 'admin-rider-statement']) queryClient.invalidateQueries({ queryKey: [k] });
   };
   const decide = useMutation({
     mutationFn: (decision: 'approve' | 'reject' | 'suspend' | 'reinstate') => adminApi.decideRider(id, decision, reason.trim() || undefined),
@@ -769,7 +799,8 @@ function RiderModal({ id, can, onClose }: { id: string; can: Can; onClose: () =>
             <Tile label="Paid so far" value={formatPaise(d.earnings.summary.paidPaise)} />
             <Tile label="Trips" value={d.earnings.summary.deliveries} />
           </div>
-          {can('payouts.manage') && d.earnings.summary.unpaidPaise > 0 && (
+          {weeklyReady && <p className="tiny">Pay riders from the Weekly pay tab.</p>}
+          {can('payouts.manage') && weeklyReady === false && d.earnings.summary.unpaidPaise > 0 && (
             <form className="filters-bar" onSubmit={(e: FormEvent) => { e.preventDefault(); if (reference.trim().length >= 3) payout.mutate(); }}>
               <div className="input-wrapper" style={{ flex: 1 }}>
                 <label className="input-label" htmlFor="rd-ref">Paid {formatPaise(d.earnings.summary.unpaidPaise)} — payment reference (UPI / bank)</label>
@@ -797,7 +828,7 @@ function RiderModal({ id, can, onClose }: { id: string; can: Can; onClose: () =>
                 </div>
                 <button type="submit" className="btn btn-secondary" disabled={!fixOk || correction.isPending}>Add correction</button>
               </form>
-              <p className="tiny">Pay lines are never edited; a correction is a new line, counted in the next payout.</p>
+              <p className="tiny">Pay lines are never edited; a correction is a new line, counted in the week it is made.</p>
             </details>
           )}
         </div>

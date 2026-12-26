@@ -315,3 +315,19 @@ export async function listBatches(store, { status = 'active', variantId, page = 
     },
   };
 }
+
+/** `GET …/inventory/levels` — on hand and reserved for every variant, and nothing else. */
+export async function stockLevels(store) {
+  const levels = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseAdmin
+      .from('product_variants')
+      .select('id, quantity_on_hand, reserved_quantity')
+      .eq('store_id', store.id)
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw internal('Could not load the stock.');
+    for (const row of data ?? []) levels.push({ variantId: row.id, quantityOnHand: row.quantity_on_hand, reservedQuantity: row.reserved_quantity });
+    if ((data ?? []).length < 1000) return levels;
+  }
+}

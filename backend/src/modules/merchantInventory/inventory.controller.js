@@ -17,3 +17,7 @@ export const history = asyncHandler(async (req, res) => {
   const { entries, total } = await inventory.listHistory(req.store, req.query);
   sendSuccess(res, { entries }, { meta: paginationMeta({ page: req.query.page, limit: req.query.limit, total }) });
 });
+
+export const levels = asyncHandler(async (req, res) => {
+  sendSuccess(res, { levels: await inventory.stockLevels(req.store) });
+});

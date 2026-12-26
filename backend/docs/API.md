@@ -580,6 +580,7 @@ A variant from another store is **404**; one whose product has
 
 | | |
 |---|---|
+| `GET /merchant/stores/:storeId/inventory/levels` | Bearer, merchant. `{ levels: [{ variantId, quantityOnHand, reservedQuantity }] }` for every variant. Small, for screens that keep stock live; it has its own rate limit (120 a minute) and does not count towards the API limit. |
 | `POST /merchant/stores/:storeId/inventory/stock-in` | Bearer, merchant. `{ variantId, quantity, unitCostPaise?, notes? }` → `{ variant, entry }`. `quantity` 1–100000. |
 | `POST /merchant/stores/:storeId/inventory/stock-out` | Bearer, merchant. `{ variantId, quantity, reason, notes? }` → `{ variant, entry }`. `reason`: `damaged`, `expired`, `lost`, `returned_to_supplier`, `own_use`, `other`. More than **available** is **422 `INSUFFICIENT_STOCK`** with `details.availableQuantity` — reserved units cannot be taken out. |
 | `POST /merchant/stores/:storeId/inventory/adjust` | Bearer, merchant. `{ variantId, newQuantity, reason }` → `{ variant, entry }`. Sets on hand after a physical count; `reason` is required. Below what open orders hold is **422 `BELOW_RESERVED`** with `details.reservedQuantity`; the same number as now is **422**. |
@@ -693,12 +694,18 @@ its weekly hours say. The customer store page shows it closed, and `opensAt` /
 **Counter (POS) sales** — a walk-in customer paying at the till. Priced by the
 same engine as an order (tax per line, on top), and it sells only what is
 **available**, so it never takes stock an online order holds. The stock leaves
-the shelf at once and the movement is in the stock history as `sale`.
+the shelf at once and the movement is in the stock history as `sale`. An item
+with no product can be typed in with its name and price (tax included; no stock
+moves). A customer may pay part of the bill: the balance stays on the bill and is
+paid later. Every payment is its own permanent row. Typed-in items, part payment
+and later payments need migration 0069; before it they are **409 `NOT_READY`**.
 
 | | |
 |---|---|
-| `POST /merchant/stores/:storeId/sales` | Bearer, merchant. **Send `Idempotency-Key`.** `{ items: [{ variantId, quantity }], paymentMethod: cash\|upi\|card\|other, customerName?, customerPhone?, discountPaise?, notes? }` → **201** `{ sale, replayed: false }`; a replayed key is **200** with the first sale. Each variant once. Not enough available is **422 `INSUFFICIENT_STOCK`** with `details: { productName, availableQuantity }`; a discount above the bill is **422 `DISCOUNT_TOO_LARGE`**. |
-| `GET /merchant/stores/:storeId/sales` | Bearer, merchant. `?from=&to=&page=&limit=` → `{ sales }` with pagination `meta`, newest first, without `items`. |
+| `POST /merchant/stores/:storeId/sales` | Bearer, merchant. **Send `Idempotency-Key`.** `{ items: [{ variantId, quantity } or { name, pricePaise, quantity }], paymentMethod: cash\|upi\|card\|other, paidPaise? (default: the whole bill), expectedTotalPaise? (the total shown at the till; only checked), customerName?, customerPhone?, discountPaise?, notes? }` → **201** `{ sale, replayed: false }`; a replayed key is **200** with the first sale. Each variant once. Not enough available is **422 `INSUFFICIENT_STOCK`** with `details: { productName, availableQuantity }`; a discount above the bill is **422 `DISCOUNT_TOO_LARGE`**; more received than the bill is **422 `PAYMENT_TOO_LARGE`**; a part payment without `customerPhone` is **422 `CUSTOMER_REQUIRED`**; above ₹2,14,74,836.47 is **422 `BILL_TOO_LARGE`**; `expectedTotalPaise` no longer right is **409 `TOTAL_CHANGED`** with `details.totalPaise`; the same key with a different bill is **409 `BILL_ALREADY_SAVED`** with `details.saleId`. |
+| `POST /merchant/stores/:storeId/sales/:saleId/payments` | Bearer, merchant. **`Idempotency-Key` required.** `{ amountPaise, paymentMethod }` → **201** `{ sale, replayed: false }`; a replayed key is **200**. More than is owed: **422 `PAYMENT_TOO_LARGE`** with `details.balancePaise`; already paid, or the key used for a different payment: **409**. |
+| `POST /merchant/stores/:storeId/sales/:saleId/payments/:paymentId/reverse` | Bearer, merchant. Undoes a payment entered by mistake with a new negative row; the money is owed again. Asking twice undoes it once → `{ sale }`. |
+| `GET /merchant/stores/:storeId/sales` | Bearer, merchant. `?from=&to=&due=true&page=&limit=` (`due`: only bills with a balance) → `{ sales }` with pagination `meta`, newest first, without `items`. |
 | `GET /merchant/stores/:storeId/sales/:saleId` | Bearer, merchant. `{ sale }` |
 
 ```json
@@ -706,6 +713,8 @@ the shelf at once and the movement is in the stock history as `sale`.
   "id": "s1…", "invoiceNumber": "INV-000001", "paymentMethod": "upi",
   "customerName": "Walk-in", "customerPhone": null, "notes": null,
   "totals": { "subtotalPaise": 20000, "discountPaise": 0, "taxPaise": 1000, "totalPaise": 21000 },
+  "payment": { "status": "paid", "paidPaise": 21000, "balancePaise": 0 },
+  "payments": [{ "id": "p1…", "amountPaise": 21000, "paymentMethod": "upi", "reversesId": null, "at": "…" }],
   "itemCount": 1,
   "items": [{ "productName": "Basmati Rice", "variantName": null, "sku": "RICE-1", "quantity": 2, "unitPricePaise": 10000, "lineSubtotalPaise": 20000, "taxPercent": 5, "taxPaise": 1000, "lineTotalPaise": 21000 }],
   "createdAt": "…"
@@ -1305,7 +1314,7 @@ Bearer, merchant, on the caller's own store.
 
 | | |
 |---|---|
-| `GET /merchant/stores/:storeId/analytics` | Bearer, merchant. `?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: the last 30 days, store timezone; at most a year — **422 `PERIOD_TOO_LONG`**; `from` after `to` — **422 `PERIOD_INVALID`**) → `{ analytics: { period, sales (gross, orders, counter, refunds, average ticket, daily trend), orders (by status, cancellation rate, median minutes to accept, by fulfilment), products (bestSellers, slowMovers, unavailable), customers (segments, new and returning buyers), khata (outstanding, overdue, collected, charged), definitions } }`. Completed orders count once, on their completion day; cancelled and rejected orders are never sales; refunds are reported separately, not subtracted. |
+| `GET /merchant/stores/:storeId/analytics` | Bearer, merchant. `?from=YYYY-MM-DD&to=YYYY-MM-DD` (default: the last 30 days, store timezone; at most a year — **422 `PERIOD_TOO_LONG`**; `from` after `to` — **422 `PERIOD_INVALID`**) → `{ analytics: { period, sales (gross, orders, counter, `counterReceived: { cashPaise, upiPaise, cardPaise, otherPaise }` or null before migration 0069, `counterDuePaise`, refunds, average ticket, daily trend), orders (by status, cancellation rate, median minutes to accept, by fulfilment), products (bestSellers, categories, slowMovers, unavailable), customers (segments, new and returning buyers), khata (outstanding, overdue, collected, charged), definitions } }`. Completed orders count once, on their completion day; cancelled and rejected orders are never sales; refunds are reported separately, not subtracted. |
 | `GET /merchant/stores/:storeId/low-stock` | Bearer, merchant. `{ items }` — counted, active variants at or under their product's alert level, emptiest first. |
 | `GET /merchant/stores/:storeId/purchase-suggestions` | Bearer, merchant. `?coverDays=14&lookbackDays=30` → `{ suggestions: { suggestions: [{ productName, variantName, available, onDraftPurchases, soldLastPeriod, dailyRate, suggestedQuantity, lastCostPaise, estimatedCostPaise, reason }] } }`. Deterministic: enough to cover `coverDays` at the recent selling rate and at least one above the alert level, less what is available and already on draft purchases. |
 | `POST /merchant/stores/:storeId/purchase-suggestions/draft` | Bearer, merchant. `{ supplierId?, items: [{ variantId, quantity, unitCostPaise }] }` → **201** `{ purchase }` as a **draft**. Nothing reaches the shelf until it is confirmed. |

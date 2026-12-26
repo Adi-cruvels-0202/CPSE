@@ -29,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/merchant/hooks/useAuth";
 import { useActiveStore } from "@/merchant/hooks/useStore";
+import { useLiveStock } from "@/merchant/hooks/useLiveStock";
 import { dashboardApi } from "@/merchant/api/endpoints";
 import { MerchantAssistant } from "@/merchant/components/common/MerchantAssistant";
 import { Link, useLocation, useNavigate } from "@/merchant/router";
@@ -52,6 +53,7 @@ const TABS: Tab[] = [
 
 function useWaiting() {
   const { activeStoreId } = useActiveStore();
+  useLiveStock(activeStoreId);
   const { data } = useQuery({
     queryKey: ["dashboard", activeStoreId],
     queryFn: () => dashboardApi.get(activeStoreId!),

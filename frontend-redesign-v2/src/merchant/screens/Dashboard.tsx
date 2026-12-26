@@ -8,6 +8,7 @@ import { errorMessage } from "@/merchant/api/client";
 import { formatPaise } from "@/merchant/lib/money";
 import { formatDateTime, PageLoadingSkeleton } from "@/merchant/components/common/ui";
 import { Link, Navigate } from "@/merchant/router";
+import { SalesSummary } from "./SalesSummary";
 
 export function Dashboard() {
   const { merchant, stores, status } = useAuth();
@@ -61,6 +62,8 @@ export function Dashboard() {
             <Metric label="Counter sales" value={dashboard.today.salesCount} sub={`${formatPaise(dashboard.today.salesRevenuePaise, { decimals: 0 })} today`} />
             <Metric label="Low stock" value={dashboard.lowStock.length} sub="at or below threshold" warn={dashboard.lowStock.length > 0} />
           </section>
+
+          <SalesSummary storeId={activeStoreId} today={dashboard.date} />
 
           <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
             <div className="space-y-6">

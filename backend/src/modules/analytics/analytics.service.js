@@ -1,3 +1,4 @@
+import { discountShares } from '../../lib/pricing.js';
 import { supabaseAdmin } from '../../lib/supabase.js';
 import { internal, unprocessable } from '../../lib/errors.js';
 import { localDate, addDays, khataAgeing } from '../../lib/khataAgeing.js';
@@ -29,6 +30,31 @@ const fail = (error, message) => {
 };
 
 const DAY = 86_400_000;
+const PAGE = 1000;
+
+/** Every row of a query. The database API returns at most 1000 at once, and a busy till makes more bills than that. */
+async function everyRow(query) {
+  const rows = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await query().range(from, from + PAGE - 1);
+    if (error) return { data: rows, error };
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < PAGE) return { data: rows, error: null };
+  }
+}
+
+/** Rows for a long list of ids, in groups short enough for one request. */
+async function rowsFor(ids, query) {
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await everyRow(() => query(ids.slice(i, i + 200)));
+    if (error) return { data: rows, error };
+    rows.push(...data);
+  }
+  return { data: rows, error: null };
+}
+
+const NO_TABLE = new Set(['42P01', 'PGRST205']);
 
 /** Midnight at the start of a local date, as a UTC instant. */
 function startOfLocalDay(isoDate, timeZone) {
@@ -65,14 +91,23 @@ export async function storeAnalytics(store, query = {}) {
   const period = resolvePeriod(store, query);
   const now = query.now ?? new Date();
 
-  const [completed, placed, sales, refunds, products, khataAccounts] = await Promise.all([
-    supabaseAdmin
+  const salesIn = (columns) => everyRow(() => supabaseAdmin
+    .from('sales')
+    .select(columns)
+    .eq('store_id', store.id)
+    .gte('created_at', period.startsAt)
+    .lt('created_at', period.endsBefore)
+    .order('id'));
+
+  const [completed, placed, sales, refunds, products, khataAccounts, received, categories] = await Promise.all([
+    everyRow(() => supabaseAdmin
       .from('orders')
       .select('id, customer_id, total_paise, completed_at')
       .eq('store_id', store.id)
       .eq('status', 'completed')
       .gte('completed_at', period.startsAt)
-      .lt('completed_at', period.endsBefore),
+      .lt('completed_at', period.endsBefore)
+      .order('id')),
     supabaseAdmin
       .from('orders')
       .select('id, status, placed_at, accepted_at, fulfilment_mode')
@@ -80,12 +115,8 @@ export async function storeAnalytics(store, query = {}) {
       .neq('status', 'pending_payment')
       .gte('placed_at', period.startsAt)
       .lt('placed_at', period.endsBefore),
-    supabaseAdmin
-      .from('sales')
-      .select('id, total_paise, created_at')
-      .eq('store_id', store.id)
-      .gte('created_at', period.startsAt)
-      .lt('created_at', period.endsBefore),
+    salesIn('id, total_paise, discount_paise, created_at, balance_paise')
+      .then((result) => (result.error?.code === '42703' ? salesIn('id, total_paise, discount_paise, created_at') : result)),
     supabaseAdmin
       .from('refunds')
       .select('amount_paise, kind, refunded_at')
@@ -93,14 +124,24 @@ export async function storeAnalytics(store, query = {}) {
       .eq('status', 'refunded')
       .gte('refunded_at', period.startsAt)
       .lt('refunded_at', period.endsBefore),
-    supabaseAdmin
+    everyRow(() => supabaseAdmin
       .from('products')
-      .select('id, name, track_inventory, is_available, low_stock_threshold')
+      .select('id, name, track_inventory, is_available, low_stock_threshold, category_id, archived_at')
       .eq('store_id', store.id)
-      .is('archived_at', null),
+      .order('id')),
     supabaseAdmin.from('khata_accounts').select('id, customer_id').eq('store_id', store.id),
+    // Money taken at the counter, by method (migration 0069).
+    everyRow(() => supabaseAdmin
+      .from('sale_payments')
+      .select('id, amount_paise, payment_method')
+      .eq('store_id', store.id)
+      .gte('created_at', period.startsAt)
+      .lt('created_at', period.endsBefore)
+      .order('id')),
+    supabaseAdmin.from('categories').select('id, name').eq('store_id', store.id),
   ]);
-  fail(completed.error || placed.error || sales.error || refunds.error || products.error || khataAccounts.error, 'Could not compute analytics.');
+  const receivedReady = !(received.error && NO_TABLE.has(received.error.code));
+  fail(completed.error || placed.error || sales.error || refunds.error || products.error || khataAccounts.error || categories.error || (receivedReady && received.error), 'Could not compute analytics.');
 
   const completedRows = completed.data ?? [];
   const salesRows = sales.data ?? [];
@@ -108,19 +149,28 @@ export async function storeAnalytics(store, query = {}) {
   // ── Items sold (orders + counter) ─────────────────────────────────────────
   const [orderItems, saleItems] = await Promise.all([
     completedRows.length
-      ? supabaseAdmin
+      ? rowsFor(completedRows.map((o) => o.id), (ids) => supabaseAdmin
           .from('order_items')
-          .select('order_id, product_id, product_name, quantity, unit_price_paise, discount_paise, is_active')
-          .in('order_id', completedRows.map((o) => o.id))
+          .select('id, order_id, product_id, product_name, quantity, unit_price_paise, discount_paise, is_active')
+          .in('order_id', ids).order('id'))
       : { data: [] },
     salesRows.length
-      ? supabaseAdmin.from('sale_items').select('sale_id, product_id, product_name, quantity, unit_price_paise').in('sale_id', salesRows.map((s) => s.id))
+      ? rowsFor(salesRows.map((s) => s.id), (ids) => supabaseAdmin
+          .from('sale_items').select('id, sale_id, product_id, product_name, quantity, unit_price_paise').in('sale_id', ids).order('id'))
       : { data: [] },
   ]);
   fail(orderItems.error || saleItems.error, 'Could not compute analytics.');
 
   const byProduct = new Map();
+  const byCategory = new Map();
+  const categoryName = new Map((categories.data ?? []).map((c) => [c.id, c.name]));
+  const categoryOf = new Map((products.data ?? []).map((p) => [p.id, p.category_id ?? null]));
   const tally = (productId, name, units, value) => {
+    const categoryId = categoryOf.get(productId) ?? null;
+    const group = byCategory.get(categoryId) ?? { categoryId, name: categoryName.get(categoryId) ?? 'Other items', units: 0, revenuePaise: 0 };
+    group.units += units;
+    group.revenuePaise += value;
+    byCategory.set(categoryId, group);
     if (!productId) return;
     const entry = byProduct.get(productId) ?? { productId, name, units: 0, revenuePaise: 0 };
     entry.units += units;
@@ -130,7 +180,17 @@ export async function storeAnalytics(store, query = {}) {
   for (const item of (orderItems.data ?? []).filter((i) => i.is_active !== false)) {
     tally(item.product_id, item.product_name, item.quantity, item.unit_price_paise * item.quantity - (item.discount_paise ?? 0));
   }
-  for (const item of saleItems.data ?? []) tally(item.product_id, item.product_name, item.quantity, item.unit_price_paise * item.quantity);
+  const linesOf = new Map();
+  for (const item of saleItems.data ?? []) {
+    const line = { ...item, lineSubtotalPaise: item.unit_price_paise * item.quantity };
+    linesOf.set(item.sale_id, [...(linesOf.get(item.sale_id) ?? []), line]);
+  }
+  // A discount on the whole bill is shared over its lines, as `definitions` says.
+  for (const sale of salesRows) {
+    const lines = linesOf.get(sale.id) ?? [];
+    const shares = discountShares(lines, sale.discount_paise ?? 0);
+    lines.forEach((line, i) => tally(line.product_id, line.product_name, line.quantity, line.lineSubtotalPaise - shares[i]));
+  }
 
   // ── Sales and trend ───────────────────────────────────────────────────────
   const ordersRevenue = completedRows.reduce((sum, o) => sum + o.total_paise, 0);
@@ -165,7 +225,7 @@ export async function storeAnalytics(store, query = {}) {
   const ended = (statusCounts.cancelled ?? 0) + (statusCounts.rejected ?? 0);
 
   // ── Products: best, slow, unavailable ─────────────────────────────────────
-  const productRows = (products.data ?? []).filter((p) => p.is_available);
+  const productRows = (products.data ?? []).filter((p) => p.is_available && !p.archived_at);
   const { data: variants, error: variantError } = productRows.length
     ? await supabaseAdmin
         .from('product_variants')
@@ -250,6 +310,9 @@ export async function storeAnalytics(store, query = {}) {
     }
   }
 
+  const counterReceived = { cashPaise: 0, upiPaise: 0, cardPaise: 0, otherPaise: 0 };
+  for (const p of received.data ?? []) counterReceived[`${p.payment_method}Paise`] += p.amount_paise;
+
   const grossSalesPaise = ordersRevenue + posRevenue;
   const transactions = completedRows.length + salesRows.length;
   return {
@@ -260,6 +323,8 @@ export async function storeAnalytics(store, query = {}) {
       counterSalesPaise: posRevenue,
       completedOrders: completedRows.length,
       counterSales: salesRows.length,
+      counterReceived: receivedReady ? counterReceived : null,
+      counterDuePaise: salesRows.reduce((sum, s) => sum + (s.balance_paise ?? 0), 0),
       averageTicketPaise: transactions ? Math.round(grossSalesPaise / transactions) : 0,
       refundsPaise: refundRows.reduce((sum, r) => sum + r.amount_paise, 0),
       trend: [...trend.values()],
@@ -276,6 +341,7 @@ export async function storeAnalytics(store, query = {}) {
     },
     products: {
       bestSellers: ranked.slice(0, 10),
+      categories: [...byCategory.values()].sort((a, b) => b.revenuePaise - a.revenuePaise).slice(0, 10),
       slowMovers: slow,
       unavailable,
     },
@@ -288,6 +354,8 @@ export async function storeAnalytics(store, query = {}) {
     khata,
     definitions: {
       sales: 'Completed online orders on their completion day (final total incl. tax and delivery), plus counter sales. Cancelled and rejected orders are never sales.',
+      counterReceived: 'Money taken at the counter in the period, by how it was paid. A balance paid later counts on the day it was paid, so this can differ from counter sales. An undone payment is taken off on the day it was undone.',
+      counterDue: 'Still owed today on the counter bills made in the period. Khata is separate and not included.',
       refunds: 'Money confirmed returned to customers in the period. Shown separately; not subtracted from sales, because the cancelled orders it relates to were never counted as sales.',
       items: 'Units and net item value (price × quantity less discount share; excluding tax and delivery) from completed orders and counter sales.',
       orders: 'Orders placed in the period, by their current status; online orders still awaiting payment are excluded.',

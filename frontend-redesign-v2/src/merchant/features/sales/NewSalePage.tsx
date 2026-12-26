@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@/merchant/router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { productApi, saleApi, categoryApi } from '../../api/endpoints';
+import { productApi, saleApi, categoryApi, storeApi } from '../../api/endpoints';
 import { catalogueOpsApi, intelligenceApi } from '../../api/ops';
 import { CameraScanner, canScanWithCamera } from './CameraScanner';
+import { PaymentStep, type PaymentDetails } from './PaymentStep';
+import { PrintReceipt, Receipt, STATUS_LABELS } from './Receipt';
+import { CataloguePicker, SellableRows, searchSellables, type Sellable } from './CataloguePicker';
+import { TypedItemModal } from './TypedItemModal';
+import { VoiceBillButton } from './VoiceBillButton';
+import { matchSpoken, parseSpoken } from './voiceBill';
 import { CreateProductModal } from '../products/ProductsPage';
 import { ApiError, errorMessage } from '../../api/client';
+import { useLiveStock } from '../../hooks/useLiveStock';
 import type { Product, Sale } from '../../api/types';
 import { useActiveStore } from '../../hooks/useStore';
 import { useToast } from '../../hooks/useToast';
@@ -18,24 +25,14 @@ import { IconSearch, IconMinus, IconPlus, IconX, IconStore, IconCheck, IconScanB
  * building the bill uses the same tax rounding as the server, but the server
  * prices the sale itself and its numbers are the ones on the receipt. It sells
  * only what is available — stock held for online orders is never touched.
+ * The steps: scan (or tap, say, type) the items, check the bill, take the
+ * payment, print the receipt.
  */
-
-interface Sellable {
-  variantId: string;
-  productName: string;
-  variantName: string | null;
-  sku: string | null;
-  barcode: string | null;
-  categoryId: string | null;
-  imageUrl: string | null;
-  pricePaise: number;
-  taxPercent: number;
-  /** null = not counted, never runs out. */
-  available: number | null;
-}
 
 interface Line extends Sellable {
   quantity: number;
+  /** Name and price typed at the till; there is no product behind it. */
+  typed?: boolean;
 }
 
 const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : `sale-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -47,10 +44,11 @@ export default function NewSalePage() {
 
   const [cart, setCart] = useState<Line[]>([]);
   const [search, setSearch] = useState('');
-  const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'cash' | 'upi' | 'card' | 'other'>('cash');
-  const [customerName, setCustomerName] = useState('');
-  const [customerPhone, setCustomerPhone] = useState('');
+  const [browsing, setBrowsing] = useState(false);
+  const [paying, setPaying] = useState(false);
+  // The typed-in item form: open with the name it starts from.
+  const [typing, setTyping] = useState<{ name: string } | null>(null);
+  const [lastScanned, setLastScanned] = useState<string | null>(null);
   const [discount, setDiscount] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [done, setDone] = useState<Sale | null>(null);
@@ -66,6 +64,9 @@ export default function NewSalePage() {
   const idempotencyKey = useRef(newKey());
 
   const { data: cats } = useQuery({ queryKey: ['categories', activeStoreId], queryFn: () => categoryApi.list(activeStoreId!), enabled: !!activeStoreId });
+  // Loaded now, so the receipt is ready the moment the sale is.
+  const { data: storeData } = useQuery({ queryKey: ['store', activeStoreId], queryFn: () => storeApi.get(activeStoreId!), enabled: !!activeStoreId });
+  const refreshStock = useLiveStock(activeStoreId);
   const { data: products } = useQuery({ queryKey: ['products', activeStoreId, 'all'], queryFn: () => productApi.all(activeStoreId!), enabled: !!activeStoreId });
 
   const sellables = useMemo<Sellable[]>(
@@ -91,14 +92,9 @@ export default function NewSalePage() {
     [products],
   );
 
-  const shown = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return sellables.filter(
-      (item) =>
-        (!categoryId || item.categoryId === categoryId) &&
-        (!term || `${item.productName} ${item.variantName ?? ''} ${item.sku ?? ''} ${item.barcode ?? ''}`.toLowerCase().includes(term)),
-    );
-  }, [sellables, search, categoryId]);
+  const found = useMemo(() => searchSellables(sellables, search), [sellables, search]);
+  // Stock as it is now, not as it was when the line was added.
+  const stockNow = useMemo(() => new Map(sellables.map((item) => [item.variantId, item.available])), [sellables]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -113,18 +109,27 @@ export default function NewSalePage() {
 
   if (!activeStoreId) return <NoStore title="Counter sale" />;
 
-  const limit = (line: Sellable) => line.available ?? 10_000;
-  const add = (item: Sellable) =>
+  const inBill = (variantId: string) => cart.find((line) => line.variantId === variantId)?.quantity ?? 0;
+  const limit = (line: Sellable) => (stockNow.has(line.variantId) ? stockNow.get(line.variantId) : line.available) ?? 10_000;
+  const add = (item: Sellable, count = 1) =>
     setCart((current) => {
       const existing = current.find((line) => line.variantId === item.variantId);
-      if (existing) return current.map((line) => (line.variantId === item.variantId ? { ...line, quantity: Math.min(line.quantity + 1, limit(line)) } : line));
-      return [...current, { ...item, quantity: 1 }];
+      if (existing) return current.map((line) => (line.variantId === item.variantId ? { ...line, quantity: Math.min(line.quantity + count, limit(line)) } : line));
+      return [...current, { ...item, quantity: Math.min(count, limit(item)) }];
     });
+  const addTyped = ({ name, pricePaise, quantity }: { name: string; pricePaise: number; quantity: number }) => {
+    setTyping(null);
+    setUnknownCode(null);
+    setCart((current) => [...current, {
+      variantId: `typed-${newKey()}`, productName: name, variantName: null, sku: null, barcode: null, categoryId: null, imageUrl: null,
+      pricePaise, taxPercent: 0, available: null, quantity, typed: true,
+    }]);
+  };
   const setQuantity = (variantId: string, quantity: number) =>
     setCart((current) =>
       quantity <= 0
         ? current.filter((line) => line.variantId !== variantId)
-        : current.map((line) => (line.variantId === variantId ? { ...line, quantity: Math.min(quantity, limit(line)) } : line)),
+        : current.map((line) => (line.variantId === variantId ? { ...line, quantity: Math.min(quantity, Math.max(limit(line), 1)) } : line)),
     );
 
   /**
@@ -144,7 +149,13 @@ export default function NewSalePage() {
       showToast(`${item.productName}${item.variantName ? ` (${item.variantName})` : ''} is out of stock.`, 'error');
       return false;
     }
+    const already = inBill(item.variantId);
+    if (item.available !== null && already >= item.available) {
+      showToast(`Only ${item.available} of ${item.productName} left, and all are in this bill.`, 'error');
+      return false;
+    }
     add(item);
+    setLastScanned(`${item.productName}${item.variantName ? ` (${item.variantName})` : ''} — ${formatPaise(item.pricePaise)}`);
     return true;
   };
   const scan = async (scanned?: string) => {
@@ -152,7 +163,8 @@ export default function NewSalePage() {
     if (!code) return;
     setUnknownCode(null);
     const exact = sellables.find((item) => item.barcode === code || item.sku?.toLowerCase() === code.toLowerCase());
-    const pick = exact ?? (shown.length === 1 ? shown[0] : null);
+    // Only a typed search may take the single match: a scanned code is exact or unknown.
+    const pick = exact ?? (scanned === undefined && found.length === 1 ? found[0] : null);
     if (pick) {
       addScanned(pick);
       setSearch('');
@@ -169,6 +181,7 @@ export default function NewSalePage() {
     } catch (err) {
       // A barcode nobody has yet: a new pack on the shelf. Offer to add it.
       if (err instanceof ApiError && err.status === 404 && /^[0-9A-Za-z-]{4,}$/.test(code)) {
+        setScanning(false);
         setUnknownCode(code);
         setKnownAs(null);
         setSearch('');
@@ -219,6 +232,30 @@ export default function NewSalePage() {
     }
   };
 
+  /** Voice bill: each item heard is added when it can only mean one product; the rest are named, never guessed. */
+  const heard = (text: string) => {
+    const items = parseSpoken(text);
+    const added: string[] = [];
+    const missed: string[] = [];
+    for (const { name, quantity } of items) {
+      const matches = matchSpoken(name, sellables);
+      if (matches.length !== 1) { missed.push(name); continue; }
+      const [item] = matches;
+      const already = inBill(item.variantId);
+      if (item.available !== null && already + quantity > item.available) {
+        showToast(`Only ${item.available} of ${item.productName} left.`, 'error');
+        continue;
+      }
+      add(item, quantity);
+      added.push(`${quantity} × ${item.productName}`);
+    }
+    if (added.length) showToast(`Added ${added.join(', ')}. Check the bill.`, 'success');
+    if (missed.length) {
+      setSearch(missed[0]);
+      showToast(`Pick or type in: ${missed.join(', ')}.`, 'info');
+    } else if (items.length === 0) showToast('No items were heard. Try “two Parle-G, one milk”.', 'info');
+  };
+
   const subtotal = cart.reduce((sum, line) => sum + line.pricePaise * line.quantity, 0);
   const tax = cart.reduce((sum, line) => sum + taxFor(line.pricePaise * line.quantity, line.taxPercent), 0);
   const discountPaise = rupeesToPaise(discount) ?? 0;
@@ -227,34 +264,50 @@ export default function NewSalePage() {
 
   const reset = () => {
     setCart([]);
-    setCustomerName('');
-    setCustomerPhone('');
+    setPaying(false);
+    setLastScanned(null);
     setDiscount('');
     setDone(null);
     idempotencyKey.current = newKey();
   };
 
-  const charge = async () => {
+  const charge = async (details: PaymentDetails) => {
     if (cart.length === 0 || discountInvalid) return;
     setIsSubmitting(true);
     try {
       const { sale } = await saleApi.create(
         activeStoreId,
         {
-          items: cart.map((line) => ({ variantId: line.variantId, quantity: line.quantity })),
-          paymentMethod,
-          customerName: customerName.trim() || null,
-          customerPhone: customerPhone.trim() || null,
+          items: cart.map((line) => (line.typed
+            ? { name: line.productName, pricePaise: line.pricePaise, quantity: line.quantity }
+            : { variantId: line.variantId, quantity: line.quantity })),
+          ...details,
           discountPaise,
+          // Checked by the server, never used as a price.
+          expectedTotalPaise: total,
         },
         idempotencyKey.current,
       );
+      setPaying(false);
       setDone(sale);
-      queryClient.invalidateQueries({ queryKey: ['products', activeStoreId] });
+      queryClient.invalidateQueries({ queryKey: ['analytics', activeStoreId] });
+      void refreshStock();
       queryClient.invalidateQueries({ queryKey: ['dashboard', activeStoreId] });
       queryClient.invalidateQueries({ queryKey: ['sales', activeStoreId] });
     } catch (err) {
       showToast(errorMessage(err, 'The sale did not go through.'), 'error');
+      if (err instanceof ApiError && err.code === 'TOTAL_CHANGED') {
+        // Back to the bill with today's prices, before any money is taken.
+        setPaying(false);
+        const fresh = await productApi.all(activeStoreId).catch(() => null);
+        const price = new Map(fresh?.flatMap((p) => p.variants.map((v) => [v.id, { pricePaise: v.pricePaise, taxPercent: p.taxPercent }] as const)));
+        setCart((current) => current.map((line) => ({ ...line, ...price.get(line.variantId) })));
+      }
+      if (err instanceof ApiError && err.code === 'BILL_ALREADY_SAVED') {
+        // An earlier try did go through; show that bill rather than make a second one.
+        const saved = await saleApi.get(activeStoreId, err.details.saleId).catch(() => null);
+        if (saved) { setPaying(false); setDone(saved.sale); }
+      }
       // The stock numbers on the tiles may be out of date; fetch them again.
       queryClient.invalidateQueries({ queryKey: ['products', activeStoreId] });
     } finally {
@@ -264,33 +317,43 @@ export default function NewSalePage() {
 
   if (done) {
     return (
-      <div className="sale-layout" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-        <div className="sale-cart-zone" style={{ width: 480, height: 'auto', padding: 'var(--space-10)' }}>
-          <div className="sale-success-overlay" role="status">
-            <div className="sale-success-icon"><IconCheck size={32} /></div>
-            <h2 className="heading-3" style={{ marginBottom: 'var(--space-2)' }}>Paid — {done.invoiceNumber}</h2>
-            <p className="body-md" style={{ color: 'var(--color-text-secondary)', marginBottom: 'var(--space-6)' }}>
-              Total <strong style={{ color: 'var(--navy)' }}>{formatPaise(done.totals.totalPaise)}</strong>
-              {done.totals.taxPaise > 0 && <> incl. {formatPaise(done.totals.taxPaise)} GST</>} · {done.paymentMethod.toUpperCase()}
-            </p>
-            <div style={{ display: 'flex', gap: 'var(--space-4)', width: '100%' }}>
-              <Link className="btn btn-secondary" style={{ flex: 1 }} to="/sales">Sales history</Link>
-              <button className="btn btn-primary" style={{ flex: 1 }} onClick={reset} autoFocus>Next customer</button>
-            </div>
-          </div>
+      <div className="sale-done">
+        <div className="sale-done__head" role="status">
+          <div className="sale-success-icon"><IconCheck size={32} /></div>
+          <h1 className="heading-3">{STATUS_LABELS[done.payment.status]} — {done.invoiceNumber}</h1>
+          <p>
+            Total <strong>{formatPaise(done.totals.totalPaise)}</strong>
+            {done.payment.balancePaise > 0 && <> · balance <strong>{formatPaise(done.payment.balancePaise)}</strong></>}
+          </p>
+        </div>
+        {storeData && <Receipt sale={done} store={storeData.store} />}
+        {storeData && <PrintReceipt sale={done} store={storeData.store} />}
+        <div className="receipt-actions">
+          <Link className="btn btn-secondary" to="/sales">Sales history</Link>
+          <button type="button" className="btn btn-primary" onClick={reset} autoFocus>Next customer</button>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="sale-layout">
+    <div className="sale-layout sale-layout--bill">
       <h1 className="sr-only">New counter sale</h1>
       {addingCode && (
         <CreateProductModal storeId={activeStoreId} categories={cats?.categories ?? []} initialBarcode={addingCode}
           onClose={() => setAddingCode(null)} onCreated={created} />
       )}
-      {scanning && <CameraScanner onClose={() => setScanning(false)} onCode={(code) => { setScanning(false); scan(code); }} />}
+      {typing && <TypedItemModal initialName={typing.name} onClose={() => setTyping(null)} onAdd={addTyped} />}
+      {browsing && <CataloguePicker items={sellables} categories={cats?.categories ?? []} inBill={inBill} onAdd={add} onClose={() => setBrowsing(false)} />}
+      {paying && <PaymentStep totalPaise={Math.max(total, 0)} busy={isSubmitting} onBack={() => setPaying(false)} onComplete={charge} />}
+      {scanning && (
+        <CameraScanner continuous onClose={() => setScanning(false)} onCode={(code) => scan(code)}>
+          <p role="status">
+            {lastScanned && <>Added {lastScanned}<br /></>}
+            <strong>{cart.reduce((sum, line) => sum + line.quantity, 0)} items · {formatPaise(Math.max(total, 0))}</strong>
+          </p>
+        </CameraScanner>
+      )}
       <div className="sale-products-zone">
         <div className="sale-products-header">
           <div className={`sale-search-bar${canScanWithCamera() ? ' has-camera' : ''}`}>
@@ -298,7 +361,7 @@ export default function NewSalePage() {
             <input id="pos-search" aria-label="Search products" className="input-field" placeholder="Search, or scan a barcode…" value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); scan(); } }} autoFocus style={{ width: '100%' }} />
             {!search && <div className="sale-search-shortcut">⌘K</div>}
             {search && <button className="sale-search-clear" onClick={() => setSearch('')} aria-label="Clear search"><IconX size={14} /></button>}
-            {canScanWithCamera() && <button type="button" className="btn btn-ghost btn-sm sale-search-camera" onClick={() => setScanning(true)} aria-label="Scan with camera" title="Scan a barcode with the camera"><IconScanBarcode size={20} /></button>}
+            {canScanWithCamera() && <button type="button" className="btn btn-ghost btn-sm sale-search-camera" onClick={() => { setLastScanned(null); setScanning(true); }} aria-label="Scan with camera" title="Scan a barcode with the camera"><IconScanBarcode size={20} /></button>}
           </div>
           {unknownCode && (
             <div className="alert-strip alert-strip-warning sale-unknown" role="alert">
@@ -307,49 +370,25 @@ export default function NewSalePage() {
                 : <span><strong className="mono">{unknownCode}</strong> isn't on any of your products yet.</span>}
               <span className="sale-unknown__actions">
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setAddingCode(unknownCode)}>{knownAs ? 'Add to my products' : 'Add as new product'}</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTyping({ name: knownAs ?? '' })}>Only on this bill</button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUnknownCode(null)}>Dismiss</button>
               </span>
             </div>
           )}
           <div className="sale-photo-row">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => photoInput.current?.click()} disabled={identifying}>
-              {identifying ? 'Reading the photo…' : 'No barcode? Identify from photo'}
+            {canScanWithCamera() && <button type="button" className="btn btn-primary btn-sm" onClick={() => { setLastScanned(null); setScanning(true); }}><IconScanBarcode size={16} /> Scan items</button>}
+            <VoiceBillButton onHeard={heard} onProblem={(message) => showToast(message, 'error')} />
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTyping({ name: search.trim() })}><IconPlus size={16} /> Type an item</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => photoInput.current?.click()} disabled={identifying}>
+              {identifying ? 'Reading the photo…' : 'Identify from photo'}
             </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setBrowsing(true)}><IconStore size={16} /> Browse products</button>
             <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden aria-label="Item photo"
               data-testid="sale-photo" onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void identify(file); }} />
           </div>
-          {(cats?.categories.length ?? 0) > 0 && (
-            <div className="sale-categories">
-              <button className={`sale-category-chip ${!categoryId ? 'active' : ''}`} onClick={() => setCategoryId(null)}>All items</button>
-              {cats!.categories.map((c) => (
-                <button key={c.id} className={`sale-category-chip ${categoryId === c.id ? 'active' : ''}`} onClick={() => setCategoryId(c.id)}>{c.name}</button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="sale-product-grid">
-          {shown.map((item) => {
-            const soldOut = item.available !== null && item.available <= 0;
-            return (
-              <button key={item.variantId} className="sale-product-card" onClick={() => add(item)} disabled={soldOut}>
-                <div className="sale-product-image">
-                  {item.imageUrl ? <img src={item.imageUrl} alt="" loading="lazy" /> : <div style={{ fontSize: '24px', fontWeight: 'bold', opacity: 0.2 }}>{item.productName.charAt(0)}</div>}
-                </div>
-                <div className="sale-product-info">
-                  <div className="sale-product-name">{item.productName}</div>
-                  <div className="sale-product-variant">{item.variantName ?? ' '}{item.sku && <> · <span className="mono">{item.sku}</span></>}</div>
-                  <div className="sale-product-bottom">
-                    <span className="sale-product-price">{formatPaise(item.pricePaise)}</span>
-                    {item.available !== null && (
-                      <span className={`badge ${soldOut ? 'badge-danger' : 'badge-success'}`} style={{ padding: '2px 6px', fontSize: '10px' }}>{soldOut ? 'Out' : item.available}</span>
-                    )}
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-          {shown.length === 0 && <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: 'var(--space-10)', color: 'var(--color-text-tertiary)' }}>No products found</div>}
+          {search.trim() && (found.length > 0
+            ? <SellableRows items={found.slice(0, 8)} inBill={inBill} onAdd={(item) => { add(item); setSearch(''); }} />
+            : <p className="input-helper">Nothing matches “{search.trim()}”. Press “Type an item” to add it with a price.</p>)}
         </div>
       </div>
 
@@ -363,7 +402,7 @@ export default function NewSalePage() {
           {cart.length === 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--color-text-tertiary)', padding: 'var(--space-6)' }}>
               <div style={{ opacity: 0.2, marginBottom: 'var(--space-4)' }}><IconStore size={40} /></div>
-              <p>Tap products to add them.</p>
+              <p>Scan, say or type an item. It appears here.</p>
             </div>
           ) : (
             cart.map((line) => (
@@ -372,6 +411,10 @@ export default function NewSalePage() {
                   <div className="cart-item-name">{line.productName}</div>
                   {line.variantName && <div className="cart-item-variant">{line.variantName}</div>}
                   <div className="cart-item-price">{formatPaise(line.pricePaise)}{line.taxPercent > 0 && <> + {line.taxPercent}% GST</>}</div>
+                  {limit(line) < line.quantity
+                    ? <div className="cart-item-variant" role="alert" style={{ color: 'var(--color-danger)' }}>Only {limit(line)} left now. Lower the quantity.</div>
+                    : !line.typed && limit(line) < 10_000 && <div className="cart-item-variant">{limit(line) - line.quantity} left after this bill</div>}
+                  <button type="button" className="cart-item-remove" onClick={() => setQuantity(line.variantId, 0)} aria-label={`Remove ${line.productName}`}>Remove</button>
                 </div>
                 <div className="cart-item-controls">
                   <div className="cart-qty-widget">
@@ -394,23 +437,10 @@ export default function NewSalePage() {
             <div className="cart-total-row"><span className="cart-total-label">Total</span><span className="cart-total-val">{formatPaise(Math.max(total, 0))}</span></div>
           </div>
 
-          <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-            <select className="input-field select-field" style={{ height: 40, flex: 1 }} value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value as typeof paymentMethod)} aria-label="Payment method">
-              <option value="cash">Cash</option>
-              <option value="upi">UPI</option>
-              <option value="card">Card</option>
-              <option value="other">Other</option>
-            </select>
-            <input inputMode="decimal" className="input-field" style={{ height: 40, flex: 1 }} placeholder="Discount ₹" value={discount} onChange={(e) => setDiscount(e.target.value)} aria-label="Discount in rupees" />
-          </div>
+          <input inputMode="decimal" className="input-field" style={{ height: 40 }} placeholder="Discount ₹" value={discount} onChange={(e) => setDiscount(e.target.value)} aria-label="Discount in rupees" />
           {discountInvalid && cart.length > 0 && <span className="input-helper" style={{ color: 'var(--color-danger)' }}>The discount cannot be more than the bill.</span>}
-          <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-            <input className="input-field" style={{ height: 40, flex: 1 }} placeholder="Customer name (optional)" maxLength={120} value={customerName} onChange={(e) => setCustomerName(e.target.value)} />
-            <input type="tel" className="input-field" style={{ height: 40, flex: 1 }} placeholder="Phone (optional)" value={customerPhone} onChange={(e) => setCustomerPhone(e.target.value)} />
-          </div>
-
-          <button className="btn btn-primary btn-lg" onClick={charge} disabled={isSubmitting || cart.length === 0 || discountInvalid} style={{ width: '100%', height: 48, marginTop: 'var(--space-2)' }}>
-            {isSubmitting ? 'Charging…' : `Charge ${formatPaise(Math.max(total, 0))}`}
+          <button className="btn btn-primary btn-lg" onClick={() => setPaying(true)} disabled={isSubmitting || cart.length === 0 || discountInvalid} style={{ width: '100%', height: 48, marginTop: 'var(--space-2)' }}>
+            Take payment · {formatPaise(Math.max(total, 0))}
           </button>
         </div>
       </div>

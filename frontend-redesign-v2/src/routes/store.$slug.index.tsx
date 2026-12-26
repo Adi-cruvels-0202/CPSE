@@ -1,3 +1,4 @@
+import { liveStock } from "@/lib/liveStock";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState, type SetStateAction } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -194,6 +195,7 @@ function Catalogue({ store, categoryId, onCategory }: { store: any; categoryId?:
   });
   const products = useInfiniteQuery({
     queryKey: ["store-products", store.slug, categoryId ?? null],
+    ...liveStock,
     initialPageParam: 1,
     queryFn: async ({ pageParam }) => {
       const r = await endpoints.stores.products(store.slug, { categoryId, page: pageParam, limit: 12 });

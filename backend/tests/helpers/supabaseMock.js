@@ -132,6 +132,8 @@ const KNOWN_TABLES = [
   'delivery_webhook_events',
   // Old shop links (migration 0056); the integration suite covers the triggers.
   'store_slug_history',
+  // Counter bill payments (migration 0069).
+  'sale_payments',
 ];
 
 /**
@@ -1382,7 +1384,7 @@ export function createSupabaseMock() {
         if (name === 'add_product_variants') return addProductVariantsRpc(args);
         if (name === 'replace_product_images') return replaceProductImagesRpc(args);
         if (name === 'record_stock_movement') return recordStockMovementRpc(args);
-        if (name === 'create_sale') return createSaleRpc(args);
+        if (name === 'create_sale' || name === 'record_counter_sale') return createSaleRpc(args);
         if (name === 'delete_store') return deleteStoreRpc(args);
         throw new Error(`No mock for RPC "${name}"`);
       }),

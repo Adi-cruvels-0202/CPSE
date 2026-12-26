@@ -91,7 +91,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | OAuth token protection | ❌ | Needed for Google (§3.3 below) |
 | **Financial reconciliation module** (spec §4.3) | ❌ | Data exists (`reward_funding_records`, `rider_earnings`, `rider_payouts`, `voucher_orders`), but there's no admin screen bringing it together |
 | Monitoring and error reporting | ⚠️ | Logs and `job_runs` only; no alerts |
-| Merchant app: delivery preferences | ⚠️ | Shops choose per order (request CPSE delivery or deliver themselves); no saved preference |
+| Merchant app: delivery preferences | ✅ | Store setup → Pickup & delivery: ask each time, always request CPSE delivery (asked for when preparing starts), or the shop delivers (`0068`). Each order can still go either way |
 
 ---
 

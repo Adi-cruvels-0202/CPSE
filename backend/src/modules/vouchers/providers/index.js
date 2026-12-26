@@ -8,7 +8,7 @@
  *
  *   issue({ reference, providerBrandId, amountPaise, customer })
  *       -> { status: 'issued', providerOrderRef, code, pin, validUntil }
- *        | { status: 'failed', reason }
+ *        | { status: 'failed', reason, providerFault? }  (providerFault: our account or their system, not this order)
  *       `reference` is our voucher order id. The provider must treat a repeat
  *       of the same reference as the same order (never issue twice).
  *       THROWS ProviderUnavailable when the outcome is unknown (timeout,
@@ -21,6 +21,7 @@
 
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../lib/errors.js';
+import { monitored } from '../../../lib/serviceHealth.js';
 import * as mock from './mock.provider.js';
 import * as hubble from './hubble.provider.js';
 
@@ -38,7 +39,8 @@ export function voucherProvider(name = env.VOUCHER_PROVIDER) {
   if (name === 'hubble' && !(env.HUBBLE_BASE_URL && env.HUBBLE_CLIENT_ID && env.HUBBLE_CLIENT_SECRET)) {
     throw new AppError(503, 'VOUCHER_PROVIDER_UNAVAILABLE', 'Hubble is not configured yet.');
   }
-  return provider;
+  // Every call is counted, so admins hear when the provider keeps failing.
+  return monitored('voucher_provider', name, provider, ['catalogue', 'issue', 'status']);
 }
 
 export const defaultProviderName = () => env.VOUCHER_PROVIDER;

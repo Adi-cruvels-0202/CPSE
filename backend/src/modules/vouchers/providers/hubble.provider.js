@@ -101,7 +101,7 @@ export async function issue({ reference, providerBrandId, amountPaise, customer 
   if (status === 409) return statusOf(reference); // already placed under this reference
   if (status >= 400) {
     logger.warn('hubble refused a voucher order', { reference, status });
-    return { status: 'failed', reason: json?.message ?? `Hubble refused the order (${status}).` };
+    return { status: 'failed', reason: json?.message ?? `Hubble refused the order (${status}).`, providerFault: status === 401 || status === 403 };
   }
   const result = toResult(json);
   if (result.status === 'pending') {

@@ -120,6 +120,7 @@ const KNOWN_TABLES = [
   'rider_documents',
   'rider_earnings',
   'rider_payouts',
+  'store_delivery_preferences',
   'delivery_settings',
   'delivery_providers',
   'delivery_zones',

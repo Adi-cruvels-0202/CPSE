@@ -421,6 +421,7 @@ function ActiveDelivery({ delivery }: { delivery: RiderDelivery }) {
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['rider-deliveries'] });
     queryClient.invalidateQueries({ queryKey: ['rider-earnings'] });
+    queryClient.invalidateQueries({ queryKey: ["rider-statements"] });
     queryClient.invalidateQueries({ queryKey: ['rider-incentives'] });
   };
   const confirm = useMutation({
@@ -508,6 +509,46 @@ const EARNING_LABELS: Record<string, string> = {
   delivery: 'Delivery', cancellation: 'Cancelled trip', peak_bonus: 'Peak bonus', target_bonus: 'Daily target bonus', adjustment: 'Correction',
 };
 
+const weekDay = (date: string) =>
+  new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+
+/** Pay week by week, Monday to Sunday (migration 0068); nothing before the first week with pay. */
+export function WeeklyPay() {
+  const query = useQuery({ queryKey: ["rider-statements"], queryFn: () => riderApi.statements() });
+  const weeks = query.data?.weeks ?? [];
+  if (weeks.length === 0) return null;
+  return (
+    <section className="rider__card stack" aria-labelledby="weekly-pay">
+      <h2 id="weekly-pay">Week by week</h2>
+      <ul className="rider__lines">
+        {weeks.map((w) => (
+          <li key={w.start}>
+            <span>
+              {weekDay(w.start)} to {weekDay(w.endsOn)}
+              <br />
+              <span className="tiny">
+                {w.trips} {w.trips === 1 ? "trip" : "trips"} ·{" "}
+                {!w.isOver
+                  ? "this week, still running"
+                  : w.unpaidPaise === 0
+                    ? "paid"
+                    : w.unpaidPaise < 0
+                      ? `${formatPaise(-w.unpaidPaise)} to be taken off your next payout`
+                      : `${formatPaise(w.unpaidPaise)} to be paid`}
+              </span>
+            </span>
+            <span>{formatPaise(w.totalPaise)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /** Today's bonuses and progress (migration 0059); nothing when there are none. */
 function BonusesToday() {
   const query = useQuery({ queryKey: ['rider-incentives'], queryFn: () => riderApi.incentives(), refetchInterval: 60_000 });
@@ -554,6 +595,7 @@ function Earnings() {
         <div><span className="tiny">To be paid</span><strong>{formatPaise(summary.unpaidPaise)}</strong></div>
         <div><span className="tiny">Paid so far</span><strong>{formatPaise(summary.paidPaise)}</strong></div>
       </section>
+      <WeeklyPay />
       <section className="rider__card stack" aria-labelledby="earning-lines">
         <h2 id="earning-lines">Trips</h2>
         {earnings.length === 0 ? <p className="tiny">Nothing yet.</p> : (

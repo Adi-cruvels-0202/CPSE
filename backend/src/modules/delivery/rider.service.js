@@ -174,24 +174,36 @@ export async function oneDelivery(riderRow, requestId) {
   return { delivery: await delivery.riderView(data) };
 }
 
+/** Every pay line, in pages: the database API returns at most 1000 rows at once, and a total must not stop there. */
+async function everyEarning(riderId) {
+  const all = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseAdmin.from('rider_earnings').select('kind, amount_paise, payout_id, created_at')
+      .eq('rider_id', riderId).order('created_at').order('id').range(from, from + 999);
+    fail(error, 'Could not load earnings.');
+    all.push(...(data ?? []));
+    if ((data ?? []).length < 1000) return all;
+  }
+}
+
 export async function earnings(riderId, { page = 1, limit = 20 } = {}) {
   const from = (page - 1) * limit;
-  const [{ data: rows, error, count }, { data: all }, { data: payouts }] = await Promise.all([
+  const [{ data: rows, error, count }, all, { data: payouts }] = await Promise.all([
     supabaseAdmin.from('rider_earnings').select('*', { count: 'exact' })
       .eq('rider_id', riderId).order('created_at', { ascending: false }).range(from, from + limit - 1),
-    supabaseAdmin.from('rider_earnings').select('kind, amount_paise, payout_id, created_at').eq('rider_id', riderId),
+    everyEarning(riderId),
     supabaseAdmin.from('rider_payouts').select('id, amount_paise, earnings_count, reference, note, created_at').eq('rider_id', riderId).order('created_at', { ascending: false }),
   ]);
   fail(error, 'Could not load earnings.');
   // "Today" is the India-time day, as bonuses are.
   const startOfToday = new Date(incentives.indiaDayBounds(incentives.indiaTime().date).from);
   const summary = { unpaidPaise: 0, paidPaise: 0, todayPaise: 0, deliveries: 0 };
-  for (const e of all ?? []) {
+  for (const e of all) {
     if (e.payout_id) summary.paidPaise += e.amount_paise;
     else summary.unpaidPaise += e.amount_paise;
     if (new Date(e.created_at) >= startOfToday) summary.todayPaise += e.amount_paise;
   }
-  summary.deliveries = (all ?? []).filter((e) => e.kind === 'delivery').length;
+  summary.deliveries = all.filter((e) => e.kind === 'delivery').length;
   return {
     summary,
     earnings: (rows ?? []).map((e) => ({

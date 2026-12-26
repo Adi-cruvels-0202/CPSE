@@ -90,7 +90,7 @@ describe('create_sale', () => {
 
   it('refuses a discount bigger than the bill (X-4)', async () => {
     const db = await database();
-    await expect(sale(db, { discount: 999999 })).rejects.toThrow(/sales_total_nonneg|sales_total_adds_up/);
+    await expect(sale(db, { discount: 999999 })).rejects.toThrow(/sales_total_nonneg|sales_total_adds_up|sales_paid_within_total/);
   });
 });
 

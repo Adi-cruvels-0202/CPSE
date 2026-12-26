@@ -468,12 +468,17 @@ export interface Analytics {
   period: { from: string; to: string; days: number; timezone: string };
   sales: {
     grossSalesPaise: number; ordersRevenuePaise: number; counterSalesPaise: number; completedOrders: number; counterSales: number;
+    /** Money taken at the counter by method; null before migration 0069. */
+    counterReceived: { cashPaise: number; upiPaise: number; cardPaise: number; otherPaise: number } | null;
+    /** Still owed on the period's counter bills. */
+    counterDuePaise: number;
     averageTicketPaise: number; refundsPaise: number;
     trend: { date: string; ordersPaise: number; posPaise: number; orders: number; sales: number; refundsPaise: number }[];
   };
   orders: { placed: number; byStatus: Record<string, number>; cancellationRate: number; medianMinutesToAccept: number | null; byFulfilment: { pickup: number; delivery: number } };
   products: {
     bestSellers: { productId: string; name: string; units: number; revenuePaise: number }[];
+    categories: { categoryId: string | null; name: string; units: number; revenuePaise: number }[];
     slowMovers: { productId: string; name: string; unitsSold: number; onHand: number }[];
     unavailable: { productId: string; name: string; reason: string; unitsSoldInPeriod: number }[];
   };

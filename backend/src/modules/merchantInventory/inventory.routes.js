@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { validate } from '../../middleware/validate.js';
-import { writeLimiter } from '../../middleware/rateLimit.js';
+import { stockLimiter, writeLimiter } from '../../middleware/rateLimit.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { requireMerchant, requireStoreOwner } from '../../middleware/requireMerchant.js';
 import { storeParams } from '../merchantStores/merchantStore.schemas.js';
@@ -31,6 +31,9 @@ inventoryRouter.get(
   requireStoreOwner,
   controller.history,
 );
+
+// Only the numbers, for screens that keep them live.
+inventoryRouter.get('/:storeId/inventory/levels', stockLimiter, ...own, controller.levels);
 
 // Batches still on the shelf and their expiry (migration 0040).
 inventoryRouter.get(

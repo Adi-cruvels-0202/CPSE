@@ -11,11 +11,14 @@ import { ErrorState, NoStore, PageHeader, Spinner, formatDate } from '../../comp
  * computed by the server in the store's timezone; each card shows how.
  */
 
-const isoDay = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+// The local date: the UTC one is still yesterday until 5:30 in the morning in India.
+const isoDay = (offset: number) => new Date(Date.now() - offset * 86_400_000).toLocaleDateString('en-CA');
 const RANGES = [
-  { label: 'Last 7 days', days: 7 },
-  { label: 'Last 30 days', days: 30 },
-  { label: 'Last 90 days', days: 90 },
+  { label: 'Today', from: 0, to: 0 },
+  { label: 'Yesterday', from: 1, to: 1 },
+  { label: 'Last 7 days', from: 6, to: 0 },
+  { label: 'Last 30 days', from: 29, to: 0 },
+  { label: 'Last 90 days', from: 89, to: 0 },
 ];
 
 export default function AnalyticsPage() {
@@ -36,8 +39,8 @@ export default function AnalyticsPage() {
       <PageHeader title="Reports" subtitle={a ? `${formatDate(a.period.from)} – ${formatDate(a.period.to)} · ${a.period.timezone}` : undefined} />
       <div className="filters-bar">
         {RANGES.map((r) => (
-          <button key={r.days} type="button" className={`btn btn-sm ${from === isoDay(r.days - 1) && to === isoDay(0) ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => { setFrom(isoDay(r.days - 1)); setTo(isoDay(0)); }}>{r.label}</button>
+          <button key={r.label} type="button" className={`btn btn-sm ${from === isoDay(r.from) && to === isoDay(r.to) ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => { setFrom(isoDay(r.from)); setTo(isoDay(r.to)); }}>{r.label}</button>
         ))}
         <div className="input-wrapper"><label className="input-label" htmlFor="an-from">From</label><input id="an-from" type="date" className="input-field" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></div>
         <div className="input-wrapper"><label className="input-label" htmlFor="an-to">To</label><input id="an-to" type="date" className="input-field" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></div>
@@ -49,6 +52,10 @@ export default function AnalyticsPage() {
             <Metric label="Sales" value={formatPaise(a.sales.grossSalesPaise)} hint="online + counter" />
             <Metric label="Online orders" value={`${a.sales.completedOrders}`} hint={formatPaise(a.sales.ordersRevenuePaise)} />
             <Metric label="Counter sales" value={`${a.sales.counterSales}`} hint={formatPaise(a.sales.counterSalesPaise)} />
+            {a.sales.counterReceived && <Metric label="Cash at the counter" value={formatPaise(a.sales.counterReceived.cashPaise)} />}
+            {a.sales.counterReceived && <Metric label="UPI at the counter" value={formatPaise(a.sales.counterReceived.upiPaise)} />}
+            {a.sales.counterReceived && a.sales.counterReceived.cardPaise + a.sales.counterReceived.otherPaise !== 0 && <Metric label="Card and other at the counter" value={formatPaise(a.sales.counterReceived.cardPaise + a.sales.counterReceived.otherPaise)} />}
+            {a.sales.counterDuePaise > 0 && <Metric label="Still to collect" value={formatPaise(a.sales.counterDuePaise)} hint="on counter bills, not khata" />}
             <Metric label="Average bill" value={formatPaise(a.sales.averageTicketPaise)} />
             <Metric label="Refunded" value={formatPaise(a.sales.refundsPaise)} />
             <Metric label="Cancelled" value={`${Math.round(a.orders.cancellationRate * 100)}%`} hint={`of ${a.orders.placed} placed`} />
@@ -73,6 +80,12 @@ export default function AnalyticsPage() {
               <h2 style={{ fontSize: 'var(--text-base)' }}>Best sellers</h2>
               {a.products.bestSellers.length === 0 ? <p className="muted">No sales yet.</p> : (
                 <table className="table"><tbody>{a.products.bestSellers.map((p) => <tr key={p.productId}><td>{p.name}</td><td>{p.units} sold</td><td>{formatPaise(p.revenuePaise)}</td></tr>)}</tbody></table>
+              )}
+            </section>
+            <section className="card">
+              <h2 style={{ fontSize: 'var(--text-base)' }}>Sales by category</h2>
+              {(a.products.categories ?? []).length === 0 ? <p className="muted">No sales yet.</p> : (
+                <table className="table"><tbody>{a.products.categories.map((c) => <tr key={c.categoryId ?? 'other'}><td>{c.name}</td><td>{c.units} sold</td><td>{formatPaise(c.revenuePaise)}</td></tr>)}</tbody></table>
               )}
             </section>
             <section className="card">

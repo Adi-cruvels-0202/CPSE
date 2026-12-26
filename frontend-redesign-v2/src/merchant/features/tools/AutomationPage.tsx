@@ -1,3 +1,4 @@
+import { liveStock } from '@/lib/liveStock';
 import { useState } from 'react';
 import { Link } from '@/merchant/router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -124,7 +125,7 @@ function TaskModal({ storeId, onClose, onDone }: { storeId: string; onClose: () 
 }
 
 function LowStock({ storeId }: { storeId: string }) {
-  const query = useQuery({ queryKey: ['low-stock', storeId], queryFn: () => automationApi.lowStock(storeId) });
+  const query = useQuery({ queryKey: ['low-stock', storeId], queryFn: () => automationApi.lowStock(storeId), ...liveStock });
   const items = query.data?.items ?? [];
   return (
     <section className="card">

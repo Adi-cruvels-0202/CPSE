@@ -226,10 +226,15 @@ export interface Order {
   history?: { status: OrderStatus; changedBy: string; note: string | null; at: string }[];
 }
 
+export type PaidBy = 'cash' | 'upi' | 'card' | 'other';
+
 export interface Sale {
   id: string;
   invoiceNumber: string;
-  paymentMethod: 'cash' | 'upi' | 'card' | 'other';
+  paymentMethod: PaidBy;
+  /** What was received and what is still owed on the bill. */
+  payment: { status: 'paid' | 'part_paid' | 'unpaid'; paidPaise: number; balancePaise: number };
+  payments?: { id: string; amountPaise: number; paymentMethod: PaidBy; /** Set on a row that undoes that payment (its amount is negative). */ reversesId?: string | null; at: string }[];
   customerName: string | null;
   customerPhone: string | null;
   notes: string | null;

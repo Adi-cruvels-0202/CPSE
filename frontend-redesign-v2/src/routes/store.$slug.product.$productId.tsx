@@ -1,3 +1,4 @@
+import { liveStock } from "@/lib/liveStock";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -32,6 +33,7 @@ function ProductPage() {
 
   const query = useQuery({
     queryKey: ["product", slug, productId],
+    ...liveStock,
     queryFn: cpse<{ product: any; storeId: string }>(() => endpoints.stores.product(slug, productId)),
   });
   const storeQuery = useQuery({

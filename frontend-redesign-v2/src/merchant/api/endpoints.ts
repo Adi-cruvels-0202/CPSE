@@ -146,11 +146,22 @@ export const orderApi = {
     api.post<{ order: Order }>(`${store(storeId)}/orders/${orderId}/items/${itemId}/unavailable`, { quantityLeft }),
 };
 
+export interface StockLevel { variantId: string; quantityOnHand: number; reservedQuantity: number }
+export const stockApi = {
+  levels: (storeId: string) => api.get<{ levels: StockLevel[] }>(`${store(storeId)}/inventory/levels`),
+};
+
 export const saleApi = {
   create: (storeId: string, body: Record<string, unknown>, idempotencyKey: string) =>
     api.post<{ sale: Sale; replayed: boolean }>(`${store(storeId)}/sales`, body, { 'Idempotency-Key': idempotencyKey }),
   list: (storeId: string, params: Record<string, unknown> = {}) => api.page<{ sales: Sale[] }>(`${store(storeId)}/sales`, params),
   get: (storeId: string, saleId: string) => api.get<{ sale: Sale }>(`${store(storeId)}/sales/${saleId}`),
+  /** Money received later for a part-paid bill. */
+  pay: (storeId: string, saleId: string, body: { amountPaise: number; paymentMethod: string }, idempotencyKey: string) =>
+    api.post<{ sale: Sale; replayed: boolean }>(`${store(storeId)}/sales/${saleId}/payments`, body, { 'Idempotency-Key': idempotencyKey }),
+  /** A payment entered by mistake: the money is owed again. */
+  undoPayment: (storeId: string, saleId: string, paymentId: string) =>
+    api.post<{ sale: Sale }>(`${store(storeId)}/sales/${saleId}/payments/${paymentId}/reverse`),
 };
 
 export const dashboardApi = {

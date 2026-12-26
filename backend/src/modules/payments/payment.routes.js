@@ -3,7 +3,7 @@ import { validate } from '../../middleware/validate.js';
 import { requireCustomer } from '../../middleware/requireAuth.js';
 import { webhookLimiter, writeLimiter } from '../../middleware/rateLimit.js';
 import * as controller from './payment.controller.js';
-import { orderIdParams, verifyPaymentSchema, webhookSchema } from './payment.schemas.js';
+import { orderIdParams, verifyPaymentSchema, webhookSchema, razorpayWebhookSchema } from './payment.schemas.js';
 import { emptyBody } from '../../lib/schemas.js';
 
 export const paymentRouter = Router();
@@ -17,6 +17,14 @@ paymentRouter.post(
   webhookLimiter,
   validate({ body: webhookSchema }),
   controller.webhook,
+);
+
+/** Razorpay's own address, open whenever its secret is set, so late events still land after a switch back. */
+paymentRouter.post(
+  '/webhook/razorpay',
+  webhookLimiter,
+  validate({ body: razorpayWebhookSchema }),
+  controller.razorpayWebhook,
 );
 
 paymentRouter.post(

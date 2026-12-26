@@ -201,7 +201,7 @@ Estimates assume one developer who knows the codebase, including tests and V2 sc
 | Dependency | Blocks | Status |
 |---|---|---|
 | **Live database**: apply `0049`–`0055` in order | Everything on `main` since PR #45 | Not verified |
-| **Real payment gateway** | Real orders; voucher cash part; refunds | Only `mock` is registered (`payments/provider.js`) |
+| **Real payment gateway** | Real orders; voucher cash part; refunds | Razorpay is written (`payments/razorpay.provider.js`, `0066`) but **not tested against Razorpay**: it needs test keys. `mock` stays the default |
 | Rapido API access | Rapido live mode | ⏳ Business |
 | Uber Direct approval and city availability | Uber live mode | ⏳ Business |
 | Hubble partner credentials and pricing | Hubble live mode | ⏳ Business |

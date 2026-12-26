@@ -10,6 +10,7 @@ import { cpse } from "@/customer/hooks";
 import { ErrorState, InlineError, Skel } from "@/components/cpse/States";
 import { Button } from "@/components/ui/button";
 import { v2Path } from "@/lib/v2Path";
+import { openRazorpay, type RazorpayAnswer } from "@/customer/razorpay";
 
 type Search = { outcome?: string };
 
@@ -37,15 +38,33 @@ const POLL_LIMIT = 20;
 
 /** The verdict comes from the ORDER, never from the URL the customer returned on. */
 function outcomeOf(order: any) {
+  // The money landed after the order had ended: it is not confirmed, it goes back.
+  if (["cancelled", "rejected"].includes(order.status) && ["paid", "refunded"].includes(order.paymentStatus))
+    return {
+      tone: "stopped",
+      title: "Order cancelled",
+      body:
+        order.paymentStatus === "refunded"
+          ? "This order was cancelled and your payment has been returned."
+          : "This order was cancelled, so your payment is being returned. You can follow the refund on the order.",
+      canRetry: false,
+    };
   if (order.paymentStatus === "paid") return { tone: "done", title: "Payment received", body: order.checkoutGroup ? `Your payment is confirmed. The ${order.checkoutGroup.orderCount} shop orders are now with their stores.` : `Your order is confirmed and ${order.storeName} has it now.`, canRetry: false };
   if (order.status === "cancelled" || order.paymentStatus === "cancelled") return { tone: "stopped", title: "Payment cancelled", body: "Nothing has been charged, and the order was not placed.", canRetry: false };
   if (order.paymentStatus === "failed") return { tone: "stopped", title: "Payment didn’t go through", body: "Nothing has been charged. Your order is still here, so you can try again.", canRetry: true };
   return { tone: "waiting", title: "Waiting on your payment", body: "Pay with our payment partner, then come back here. We confirm with them directly.", canRetry: true };
 }
 
-/** Starts a payment attempt. The mock gateway page lives inside this app. */
-async function startPayment(orderId: string) {
+/**
+ * Starts a payment attempt. The mock gateway page lives inside this app, so the
+ * page is left for it. Razorpay opens over this page: `paid` is its proof, or
+ * null when the customer closed it.
+ */
+async function startPayment(orderId: string): Promise<"leaving" | { paid: RazorpayAnswer | null }> {
   const { data } = await endpoints.payments.initiate(orderId);
+  if (data?.clientPayload?.provider === "razorpay") {
+    return { paid: await openRazorpay(data.clientPayload) };
+  }
   const url: string | undefined = data?.clientPayload?.checkoutUrl;
   if (!url) throw new Error("The payment provider did not give us anywhere to go.");
   const parsed = new URL(url, window.location.origin);
@@ -57,16 +76,20 @@ async function startPayment(orderId: string) {
   } else {
     window.location.assign(url);
   }
+  return "leaving";
 }
 
 function PaymentPage() {
   const { orderId } = Route.useParams();
-  const { outcome: claimed } = Route.useSearch();
+  const { outcome } = Route.useSearch();
   const [verifying, setVerifying] = useState(false);
   const [starting, setStarting] = useState(false);
   const [actionError, setActionError] = useState<any>(null);
   const [polls, setPolls] = useState(0);
+  // Paid in Razorpay's window, and the order has not caught up yet.
+  const [paidHere, setPaidHere] = useState(false);
   const verifiedFor = useRef<string | null>(null);
+  const claimed = outcome ?? (paidHere ? "razorpay" : undefined);
 
   const order = useQuery({ queryKey: ["order", orderId], queryFn: cpse<{ order: any }>(() => endpoints.orders.get(orderId)) });
   const current = order.data?.order;
@@ -76,22 +99,22 @@ function PaymentPage() {
     setVerifying(true);
     setActionError(null);
     try {
-      await endpoints.payments.verify(orderId, claimed ? { outcome: claimed } : {});
+      await endpoints.payments.verify(orderId, outcome ? { outcome } : {});
     } catch (e) {
       setActionError(e);
     } finally {
       await order.refetch();
       setVerifying(false);
     }
-  }, [orderId, claimed, order]);
+  }, [orderId, outcome, order]);
 
   // Verify exactly once when the customer comes back from the gateway.
   useEffect(() => {
-    if (!current || current.status !== "pending_payment" || !claimed) return;
+    if (!current || current.status !== "pending_payment" || !outcome) return;
     if (verifiedFor.current === orderId) return;
     verifiedFor.current = orderId;
     verify();
-  }, [current, orderId, claimed, verify]);
+  }, [current, orderId, outcome, verify]);
 
   // While still pending after a gateway return, keep asking — bounded.
   useEffect(() => {
@@ -124,7 +147,15 @@ function PaymentPage() {
     setStarting(true);
     setActionError(null);
     try {
-      await startPayment(orderId);
+      const result = await startPayment(orderId);
+      if (result === "leaving") return;
+      // Before asking the server: if that fails, the page must say "checking",
+      // not invite someone who has paid to pay again.
+      if (result.paid) setPaidHere(true);
+      // Closed without paying, or after a failed try: the server finds out which.
+      await endpoints.payments.verify(orderId, result.paid ?? {});
+      await order.refetch();
+      setStarting(false);
     } catch (e) {
       setActionError(e);
       setStarting(false);
@@ -161,7 +192,7 @@ function PaymentPage() {
       <InlineError error={actionError} className="mt-4 text-left" />
 
       <div className="mt-6 grid gap-2">
-        {o.canRetry ? (
+        {o.canRetry && !(paidHere && o.tone === "waiting") ? (
           <Button size="lg" onClick={pay} disabled={starting || verifying}>
             {starting ? <Loader2 className="animate-spin" /> : <CreditCard />} {firstAttempt ? `Pay ${formatPaise(payablePaise)}` : "Try paying again"}
           </Button>
@@ -171,7 +202,7 @@ function PaymentPage() {
             {verifying ? "Checking…" : "Check again now"}
           </Button>
         ) : null}
-        <Button asChild variant={o.canRetry ? "outline" : "ink"} size="lg">
+        <Button asChild variant={o.canRetry && !paidHere ? "outline" : "ink"} size="lg">
           <Link to="/orders/$orderId" params={{ orderId }}>View the order</Link>
         </Button>
       </div>

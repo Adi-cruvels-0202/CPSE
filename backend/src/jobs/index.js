@@ -7,6 +7,7 @@ import { logger } from '../lib/logger.js';
 import { env } from '../config/env.js';
 import { deliver } from '../lib/channels.js';
 import { reconcileRefunds } from '../modules/refunds/refund.service.js';
+import { reconcilePayments } from '../modules/payments/payment.service.js';
 import { expireOffers } from '../modules/offers/offer.service.js';
 import * as automation from '../modules/automation/automation.service.js';
 import { escalateUnanswered } from '../modules/messaging/messaging.service.js';
@@ -74,6 +75,7 @@ async function expirePendingOrders() {
 }
 
 export const JOBS = [
+  { name: 'reconcile-payments', everySeconds: 300, run: (ctx) => reconcilePayments(ctx) },
   { name: 'expire-pending-orders', everySeconds: 300, run: expirePendingOrders },
   { name: 'reconcile-refunds', everySeconds: 120, run: (ctx) => reconcileRefunds(ctx) },
   { name: 'expire-offers', everySeconds: 300, run: async (ctx) => ({ ended: await expireOffers(ctx) }) },

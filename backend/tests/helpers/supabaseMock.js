@@ -71,6 +71,7 @@ const KNOWN_TABLES = [
   'order_items',
   'order_status_history',
   'payments',
+  'payment_webhook_events',
   'notifications',
   'khata_accounts',
   'khata_transactions',

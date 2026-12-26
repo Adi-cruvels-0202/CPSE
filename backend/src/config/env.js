@@ -28,7 +28,15 @@ const envSchema = z.object({
 
   // Payments (decision D7). The provider is swappable; `mock` is the only one
   // implemented until a real gateway is chosen.
-  PAYMENT_PROVIDER: z.enum(['mock']).default('mock'),
+  PAYMENT_PROVIDER: z.enum(['mock', 'razorpay']).default('mock'),
+  // Razorpay (item M6). All three are needed when PAYMENT_PROVIDER=razorpay. Keys
+  // left in place after switching back to mock keep refunds and late webhooks working.
+  RAZORPAY_KEY_ID: z.string().trim().regex(/^rzp_(test|live)_\w+$/, 'Starts with rzp_test_ or rzp_live_.').optional(),
+  RAZORPAY_KEY_SECRET: z.string().trim().min(8).optional(),
+  // Test keys take no money, so real shops would pack unpaid orders. Refused in
+  // production unless this says it is on purpose.
+  RAZORPAY_ALLOW_TEST_KEYS: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  RAZORPAY_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
   // Signs and verifies payment webhooks. Must match what the gateway holds.
   PAYMENT_WEBHOOK_SECRET: z.string().min(16).default('dev-only-webhook-secret-change-me'),
   PAYMENT_MOCK_CHECKOUT_URL: z.string().url().default('http://localhost:4000/mock-payment'),
@@ -188,6 +196,18 @@ export function loadEnv(source = process.env) {
   }
 
   const value = parsed.data;
+
+  // A half-configured gateway could take money it can never confirm.
+  if (value.PAYMENT_PROVIDER === 'razorpay') {
+    const absent = ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'].filter((key) => !value[key]);
+    if (absent.length) {
+      throw new Error(`Invalid environment configuration:\n${absent.map((key) => `  - ${key}: required when PAYMENT_PROVIDER=razorpay`).join('\n')}`);
+    }
+  }
+
+  if (value.PAYMENT_PROVIDER === 'razorpay' && value.NODE_ENV === 'production' && value.RAZORPAY_KEY_ID.startsWith('rzp_test_') && !value.RAZORPAY_ALLOW_TEST_KEYS) {
+    throw new Error('Invalid environment configuration:\n  - RAZORPAY_KEY_ID: a test key takes no money. Use a live key, or set RAZORPAY_ALLOW_TEST_KEYS=true while testing.');
+  }
 
   // Meta needs all four to send and to trust the webhook; a half-configured
   // WhatsApp would accept messages it can never answer.

@@ -389,10 +389,22 @@ export interface StoreDelivery {
   proofPhoto: { takenAt: string } | null;
 }
 
+/** Who delivers by default (migration 0068). */
+export type DeliveryPreferenceValue = "ask" | "cpse" | "own";
+
 /** CPSE delivery for one order (migration 0054): ask for a rider, see who is coming, cancel. */
 export const deliveryApi = {
+  preference: (storeId: string) =>
+    api.get<{ preference: DeliveryPreferenceValue; deliveryOn: boolean }>(
+      `${store(storeId)}/delivery-preference`,
+    ),
+  savePreference: (storeId: string, preference: DeliveryPreferenceValue) =>
+    api.put<{ preference: DeliveryPreferenceValue; deliveryOn: boolean }>(
+      `${store(storeId)}/delivery-preference`,
+      { preference },
+    ),
   get: (storeId: string, orderId: string) =>
-    api.get<{ delivery: StoreDelivery | null; canRequest: boolean; deliveryOn: boolean }>(`${store(storeId)}/orders/${orderId}/delivery`),
+    api.get<{ delivery: StoreDelivery | null; canRequest: boolean; deliveryOn: boolean; preference?: DeliveryPreferenceValue }>(`${store(storeId)}/orders/${orderId}/delivery`),
   request: (storeId: string, orderId: string) => api.post<{ delivery: StoreDelivery }>(`${store(storeId)}/orders/${orderId}/delivery`),
   cancel: (storeId: string, orderId: string, reason: string) =>
     api.post<{ delivery: StoreDelivery }>(`${store(storeId)}/orders/${orderId}/delivery/cancel`, { reason }),

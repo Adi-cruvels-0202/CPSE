@@ -300,7 +300,7 @@ export async function requestDelivery(store, orderId, { by = 'merchant' } = {}) 
     .single();
   if (insertError?.code === '23505') return { delivery: await merchantView(await openRequestFor(order.id)) };
   fail(insertError, 'Could not request the delivery.');
-  await history(created.id, null, 'requested', by === 'admin' ? 'admin' : 'merchant');
+  await history(created.id, null, 'requested', by);
 
   await dispatch(created);
   return { delivery: await merchantView(await requestRow(created.id)) };
@@ -733,13 +733,15 @@ export async function afterOrderEnded(orderId) {
 export async function merchantDelivery(store, orderId) {
   const { data: order } = await supabaseAdmin.from('orders').select('id, status, fulfilment_mode').eq('id', orderId).eq('store_id', store.id).maybeSingle();
   if (!order) throw notFound('Order');
-  const s = await settings();
+  const [s, preference] = await Promise.all([settings(), import('./preference.service.js').then((m) => m.preferenceOf(store.id))]);
   const row = await latestRequestFor(orderId);
   const open = row && OPEN.includes(row.status);
   return {
     delivery: row ? await merchantView(row) : null,
     canRequest: s.isActive && order.fulfilment_mode === 'delivery' && !open && ['accepted', 'preparing', 'out_for_delivery'].includes(order.status),
     deliveryOn: s.isActive,
+    // The shop's saved choice (migration 0068): ask | cpse | own.
+    preference,
   };
 }
 

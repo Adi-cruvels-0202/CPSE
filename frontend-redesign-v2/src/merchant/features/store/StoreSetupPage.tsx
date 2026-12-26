@@ -1,3 +1,4 @@
+import { DeliveryPreference } from './DeliveryPreference';
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from '@/merchant/router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -637,6 +638,7 @@ function DeliveryTab({ store }: { store: Store }) {
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'var(--space-2)' }}>
           <button className="btn btn-primary" onClick={handleSave} disabled={isSaving}>{isSaving ? 'Saving…' : 'Save'}</button>
         </div>
+        {store.fulfilment.deliveryEnabled && <DeliveryPreference storeId={store.id} />}
       </div>
     </div>
   );

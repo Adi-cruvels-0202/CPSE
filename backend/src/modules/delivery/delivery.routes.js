@@ -10,6 +10,7 @@ import { receiveDocument, signedDocumentUrl } from '../../lib/documentUpload.js'
 import { respond, respondPage, pageQuery, uuid, ownStore } from '../../lib/merchantRoute.js';
 import { loginSchema } from '../auth/auth.schemas.js';
 import * as delivery from './delivery.service.js';
+import * as preference from './preference.service.js';
 import * as riders from './rider.service.js';
 import * as deliveryAdmin from './deliveryAdmin.service.js';
 import * as incentives from './incentives.service.js';
@@ -35,6 +36,14 @@ const lng = z.number().min(-180).max(180);
 // ── Merchant ────────────────────────────────────────────────────────────────
 
 export const merchantDeliveryRouter = Router();
+
+merchantDeliveryRouter.get('/:storeId/delivery-preference', ...ownStore(), respond(async (req) => preference.view(req.store)));
+
+merchantDeliveryRouter.put(
+  '/:storeId/delivery-preference',
+  ...ownStore({ body: z.object({ preference: z.enum(preference.PREFERENCES) }).strict(), write: true }),
+  respond(async (req) => preference.save(req.store, req.body)),
+);
 
 merchantDeliveryRouter.get(
   '/:storeId/orders/:orderId/delivery',

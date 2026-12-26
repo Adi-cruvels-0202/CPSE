@@ -415,8 +415,10 @@ class QueryBuilder {
   }
 }
 
-async function shapeOf(name) {
-  if (functionShapes.has(name)) return functionShapes.get(name);
+/** The function a call means. Like PostgREST, overloads are told apart by the argument names sent. */
+async function shapeOf(name, sent) {
+  const cacheKey = `${name}(${[...sent].sort().join(',')})`;
+  if (functionShapes.has(cacheKey)) return functionShapes.get(cacheKey);
   const db = await database();
   const { rows } = await db.query(
     `select p.proretset as set, t.typname as returns, p.proargnames as names,
@@ -427,15 +429,18 @@ async function shapeOf(name) {
       where n.nspname = 'public' and p.proname = $1`,
     [name],
   );
-  if (rows.length !== 1) throw new Error(`No unique function public.${name}`);
-  const shape = rows[0];
-  functionShapes.set(name, shape);
+  const matching = rows.length === 1
+    ? rows
+    : rows.filter((row) => (row.types ?? []).length === sent.length && sent.every((key) => (row.names ?? []).indexOf(key) >= 0));
+  if (matching.length !== 1) throw new Error(`No unique function public.${name}`);
+  const shape = matching[0];
+  functionShapes.set(cacheKey, shape);
   return shape;
 }
 
 async function rpc(name, args = {}) {
   const db = await database();
-  const shape = await shapeOf(name);
+  const shape = await shapeOf(name, Object.keys(args));
   const params = new Params();
   const argNames = shape.names ?? [];
   const argTypes = shape.types ?? [];

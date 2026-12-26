@@ -23,6 +23,7 @@
 
 import { env } from '../../../config/env.js';
 import { AppError } from '../../../lib/errors.js';
+import { monitored } from '../../../lib/serviceHealth.js';
 import { makeMockPartner } from './mock.partner.js';
 import * as rapidoLive from './rapido.provider.js';
 import * as uberLive from './uber.provider.js';
@@ -36,6 +37,8 @@ const mocks = {
   uber_direct: makeMockPartner({ code: 'uber_direct', basePaise: 3500, perKmPaise: 800, speedKmph: 25, maxKm: 20 }),
 };
 const live = { rapido: rapidoLive, uber_direct: uberLive };
+/** Every call to a partner is counted, so admins hear when one keeps failing. */
+const watched = (code, adapter) => monitored('delivery_partner', code, adapter, ['quote', 'book', 'cancel', 'status']);
 const modeOf = (code) => (code === 'rapido' ? env.RAPIDO_MODE : env.UBER_DIRECT_MODE);
 
 /** The adapter for `code`, or throws 503 when it cannot be used here. */
@@ -43,13 +46,13 @@ export function partner(code) {
   if (!EXTERNAL.includes(code)) throw new AppError(503, 'DELIVERY_PROVIDER_UNAVAILABLE', `Unknown delivery partner "${code}".`);
   if (modeOf(code) === 'live') {
     if (!live[code].configured()) throw new AppError(503, 'DELIVERY_PROVIDER_UNAVAILABLE', `${code} is not configured yet.`);
-    return live[code];
+    return watched(code, live[code]);
   }
   // Test couriers must never be booked for real parcels.
   if (env.NODE_ENV === 'production' && !env.DELIVERY_MOCK_ALLOWED) {
     throw new AppError(503, 'DELIVERY_PROVIDER_UNAVAILABLE', `${code} is not available yet.`);
   }
-  return mocks[code];
+  return watched(code, mocks[code]);
 }
 
 /** Tests only. */

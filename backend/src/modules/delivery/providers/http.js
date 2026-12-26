@@ -3,8 +3,8 @@ import { env } from '../../../config/env.js';
 import { ProviderUnavailable } from './providerError.js';
 
 /**
- * One HTTP call to a delivery partner. Timeouts, network errors, 429 and 5xx
- * become ProviderUnavailable (outcome unknown: ask again later); any other
+ * One HTTP call to a delivery partner. Timeouts, network errors, 429, 5xx and
+ * refused credentials (401, 403) become ProviderUnavailable (outcome unknown: ask again later); any other
  * answer is returned for the adapter to read.
  */
 export async function partnerFetch(url, { method = 'GET', headers = {}, body, form } = {}) {
@@ -24,6 +24,8 @@ export async function partnerFetch(url, { method = 'GET', headers = {}, body, fo
     clearTimeout(timer);
   }
   const json = await res.json().catch(() => null);
+  // Our credentials were refused: nothing the shop or the customer did.
+  if (res.status === 401 || res.status === 403) throw new ProviderUnavailable(`The partner refused our credentials (${res.status}).`);
   if (res.status >= 500 || res.status === 429) throw new ProviderUnavailable(`The partner answered ${res.status}.`);
   return { status: res.status, json };
 }

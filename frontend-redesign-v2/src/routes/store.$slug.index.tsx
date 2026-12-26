@@ -14,6 +14,7 @@ import { visualForStore } from "@/customer/categories";
 import { ShopAvatar } from "@/customer/components/ShopCard";
 import { FavoriteButton } from "@/customer/components/FavoriteButton";
 import { ProductTile, ProductTileSkeleton } from "@/customer/components/ProductTile";
+import { PayAndHelp } from "@/customer/components/PayAndHelp";
 import { HoursPanel, LocationPanel, ActionsPanel, AssistantPanel, OffersStrip, type AssistantTurn } from "@/customer/components/StorePanels";
 import { EmptyState, ErrorState, Skel } from "@/components/cpse/States";
 import { Button } from "@/components/ui/button";
@@ -145,6 +146,8 @@ function StorePage() {
             </Button>
           ))}
         </div>
+
+        <PayAndHelp store={store} />
 
         <div>
           <OffersStrip slug={slug} />

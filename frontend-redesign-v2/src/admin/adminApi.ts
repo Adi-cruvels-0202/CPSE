@@ -287,6 +287,24 @@ export interface AdminGoogleConnection {
 }
 export type GoogleCounts = Record<GoogleConnectionStatus | 'stalled', number>;
 
+/** Something that keeps failing (migration 0065). */
+export interface SystemAlert {
+  id: string;
+  kind: "job" | "delivery_partner" | "voucher_provider";
+  subject: string;
+  operation: string | null;
+  title: string;
+  failures: number;
+  lastError: string | null;
+  firstFailedAt: string;
+  lastFailedAt: string;
+  openedAt: string;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  resolvedAt: string | null;
+  resolution: "recovered" | "closed" | null;
+}
+
 export const adminApi = {
   login: (email: string, password: string) =>
     post<{ admin: AdminMe; session: AdminSession }>("/admin/auth/login", { email, password }),
@@ -366,6 +384,19 @@ export const adminApi = {
   saveGoogleSettings: (isEnabled: boolean) => put<{ settings: GoogleSettings }>("/admin/google/settings", { isEnabled }),
   googleConnections: (params: { status?: string; page?: number }) =>
     send<{ connections: AdminGoogleConnection[]; counts: GoogleCounts }>({ method: "get", url: "/admin/google/connections", params }),
+  alertSummary: () =>
+    get<{
+      open: number;
+      unseen: number;
+      latest: { id: string; title: string } | null;
+      ready: boolean;
+    }>("/admin/alerts/summary"),
+  alerts: (params: { state?: string; page?: number }) =>
+    send<{ alerts: SystemAlert[]; ready: boolean }>({ method: "get", url: "/admin/alerts", params }),
+  acknowledgeAlert: (alertId: string) =>
+    post<{ alert: SystemAlert }>(`/admin/alerts/${alertId}/acknowledge`, {}),
+  closeAlert: (alertId: string, reason: string) =>
+    post<{ alert: SystemAlert }>(`/admin/alerts/${alertId}/close`, { reason }),
   team: () => get<Team>("/admin/admins"),
   addAdmin: (email: string, role: string) => post<Team>("/admin/admins", { email, role }),
   changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),

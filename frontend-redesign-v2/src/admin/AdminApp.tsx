@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type FormEvent, type Re
 import { CoinCampaigns } from '@/merchant/components/rewards/CoinCampaigns';
 import { NavLink, Navigate, Route, Routes, useNavigate } from './router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Coins, LayoutGrid, MapPin, MessageSquareWarning, ShieldCheck, Store, UserRound, History, Loader2 } from 'lucide-react';
+import { Coins, LayoutGrid, MapPin, MessageSquareWarning, ShieldCheck, Store, TriangleAlert, UserRound, History, Loader2 } from 'lucide-react';
 import { useRouterState } from '@tanstack/react-router';
 import {
   adminApi, readAdminSession, writeAdminSession,
@@ -12,6 +12,8 @@ import {
 import { DeliveryPage, RidersPage } from './AdminDelivery';
 import { PlatformCoupons, Referrals } from './AdminPromotions';
 import { GooglePage } from './AdminGoogle';
+import { AlertBanner, AlertsPage } from './AdminAlerts';
+import { useAlertSummary } from './useAlertSummary';
 import { ApiError, errorMessage } from '@/merchant/api/client';
 import { useToast } from '@/merchant/hooks/useToast';
 import { Logo } from '@/components/cpse/Logo';
@@ -40,7 +42,7 @@ const useCan = () => {
 };
 const PAGE_PERMISSION: Record<string, string> = {
   '/admin/overview': 'overview.view', '/admin/verifications': 'stores.review', '/admin/stores': 'stores.view', '/admin/accounts': 'accounts.view',
-  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/google': 'google.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
+  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/google': 'google.view', '/admin/alerts': 'alerts.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
 };
 const allowed = (admin: AdminMe) => (item: { to: string }) => !admin.permissions || admin.permissions.includes(PAGE_PERMISSION[item.to] ?? '');
 
@@ -63,6 +65,7 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/delivery', label: 'Delivery', icon: <IconStore size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <IconUser size={18} /> },
   { to: '/admin/google', label: 'Google Maps', icon: <MapPin size={18} /> },
+  { to: '/admin/alerts', label: 'Alerts', icon: <TriangleAlert size={18} /> },
   { to: '/admin/admins', label: 'Admins', icon: <IconUser size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <IconHistory size={18} /> },
 ];
@@ -80,6 +83,7 @@ const MORE_NAV = [
   { to: '/admin/delivery', label: 'Delivery', icon: <Store size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <UserRound size={18} /> },
   { to: '/admin/google', label: 'Google Maps', icon: <MapPin size={18} /> },
+  { to: '/admin/alerts', label: 'Alerts', icon: <TriangleAlert size={18} /> },
   { to: '/admin/admins', label: 'Admins', icon: <UserRound size={18} /> },
   { to: '/admin/log', label: 'Activity log', icon: <History size={18} /> },
 ];
@@ -134,6 +138,9 @@ export default function AdminApp() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const me = useQuery({ queryKey: ['admin-me'], queryFn: () => adminApi.me(), enabled: signedIn === true, retry: false });
 
+  const seesAlerts = signedIn === true && Boolean(me.data?.admin.permissions?.includes('alerts.view'));
+  const alertCount = useAlertSummary(seesAlerts).data?.open ?? 0;
+
   useEffect(() => {
     // A token that is no longer an admin's (or expired past refresh) signs out here only.
     if (me.error instanceof ApiError && (me.error.status === 401 || me.error.status === 403)) {
@@ -170,6 +177,7 @@ export default function AdminApp() {
             {nav.map((item) => (
               <NavLink key={item.to} to={item.to} className={({ isActive }) => `admin-v2__link${isActive ? ' is-active' : ''}`}>
                 {item.icon}<span>{item.label}</span>
+                {item.to === '/admin/alerts' && <AlertCount count={alertCount} />}
               </NavLink>
             ))}
           </nav>
@@ -185,6 +193,7 @@ export default function AdminApp() {
         </header>
         <main className="admin__main" id="main">
           <div className="admin__content">
+            <AlertBanner enabled={seesAlerts} />
             <Routes>
               <Route path="overview" element={<Gate permission="overview.view"><OverviewPage /></Gate>} />
               <Route path="verifications" element={<Gate permission="stores.review"><VerificationQueue /></Gate>} />
@@ -195,6 +204,7 @@ export default function AdminApp() {
               <Route path="delivery" element={<Gate permission="delivery.view"><DeliveryRoute /></Gate>} />
               <Route path="riders" element={<Gate permission="delivery.view"><RidersRoute /></Gate>} />
               <Route path="google" element={<Gate permission="google.view"><GoogleRoute /></Gate>} />
+              <Route path="alerts" element={<Gate permission="alerts.view"><AlertsRoute /></Gate>} />
               <Route path="admins" element={<Gate permission="admins.manage"><AdminsPage /></Gate>} />
               <Route path="log" element={<Gate permission="log.view"><LogPage /></Gate>} />
               <Route path="*" element={<Navigate to={nav[0]?.to ?? '/admin/overview'} replace />} />
@@ -216,6 +226,7 @@ export default function AdminApp() {
               {moreNav.map((item) => (
                 <DropdownMenuItem key={item.to} onSelect={() => { setMoreOpen(false); navigate(item.to); }}>
                   {item.icon}<span>{item.label}</span>
+                  {item.to === '/admin/alerts' && <AlertCount count={alertCount} />}
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -223,6 +234,17 @@ export default function AdminApp() {
         </nav>
       </div>
     </AdminContext.Provider>
+  );
+}
+
+/** Open alerts, next to the menu item. */
+function AlertCount({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <span className="ml-auto rounded-full bg-destructive px-2 text-xs font-bold leading-5 text-destructive-foreground">
+      {count}
+      <span className="sr-only"> open</span>
+    </span>
   );
 }
 
@@ -310,6 +332,7 @@ const ACCOUNT_TYPE: Record<AdminAccount['type'], string> = { customer: 'Customer
 const ACTION_LABELS: Record<string, string> = {
   store_approved: 'Approved store', store_rejected: 'Sent store back', store_verification_revoked: 'Revoked verification',
   store_unpublished: 'Took store off CPSE', account_suspended: 'Suspended account', account_reinstated: 'Reinstated account',
+  system_alert_acknowledged: 'Is looking at an alert', system_alert_closed: 'Closed an alert',
   admin_added: 'Made admin', admin_removed: 'Removed admin',
 };
 
@@ -860,6 +883,11 @@ const SHOP_TYPE_LABELS: Record<string, string> = {
 function DeliveryRoute() {
   const can = useCan();
   return <DeliveryPage can={can} />;
+}
+
+function AlertsRoute() {
+  const can = useCan();
+  return <AlertsPage can={can} />;
 }
 
 function GoogleRoute() {

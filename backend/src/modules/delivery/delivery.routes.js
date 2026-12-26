@@ -13,6 +13,7 @@ import * as delivery from './delivery.service.js';
 import * as riders from './rider.service.js';
 import * as deliveryAdmin from './deliveryAdmin.service.js';
 import * as incentives from './incentives.service.js';
+import * as statements from './statements.service.js';
 import * as reports from './deliveryReports.service.js';
 import { logger } from '../../lib/logger.js';
 
@@ -244,6 +245,8 @@ riderRouter.get(
   }),
 );
 
+riderRouter.get('/statements', ...rider(), respond(async (req) => statements.forRider(req.rider.id)));
+
 riderRouter.get('/incentives', ...rider(), respond(async (req) => incentives.riderToday(req.rider.id)));
 
 // ── Admin: delivery ─────────────────────────────────────────────────────────
@@ -451,7 +454,36 @@ adminRidersRouter.get(
   }),
 );
 
+// Weekly statements (migration 0068). Before /:riderId, which would read "statements" as an id.
+const week = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'A date like 2026-12-21.')
+  .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v), 'Not a real date.');
+adminRidersRouter.get(
+  '/statements',
+  ...admin,
+  may('payouts.manage'),
+  validate({ query: pageQuery({ week: week.optional() }, { maxLimit: 100 }) }),
+  respondPage(async (req) => statements.list(req.query)),
+);
+
 const riderParams = z.object({ riderId: uuid('rider') }).strict();
+
+adminRidersRouter.get(
+  '/:riderId/statement',
+  requireAuth, validate({ params: riderParams }), requireAdmin, may('payouts.manage'),
+  validate({ query: z.object({ week: week.optional() }).strict() }),
+  respond(async (req) => statements.detail(req.params.riderId, req.query)),
+);
+adminRidersRouter.post(
+  '/:riderId/statement/paid',
+  writeLimiter, requireAuth, validate({ params: riderParams }), requireAdmin, may('payouts.manage'),
+  validate({
+    body: z.object({
+      week, amountPaise: z.number().int().positive().max(1_000_000_000),
+      reference: z.string().trim().min(3).max(120), note: z.string().trim().max(300).optional(),
+    }).strict(),
+  }),
+  respond(async (req) => statements.markPaid(req.admin, req.params.riderId, req.body), { created: true }),
+);
 adminRidersRouter.get('/:riderId', requireAuth, validate({ params: riderParams }), requireAdmin, may('delivery.view'), respond(async (req) => riders.riderDetail(req.params.riderId)));
 
 adminRidersRouter.get(

@@ -287,6 +287,39 @@ export interface AdminGoogleConnection {
 }
 export type GoogleCounts = Record<GoogleConnectionStatus | 'stalled', number>;
 
+export interface StatementWeek {
+  start: string;
+  endsOn: string;
+  isOver: boolean;
+}
+export interface RiderStatement {
+  rider: { id: string; name: string; phone: string };
+  trips: number;
+  tripsPaise: number;
+  bonusPaise: number;
+  otherPaise: number;
+  totalPaise: number;
+  carriedPaise: number;
+  duePaise: number;
+}
+export interface RiderStatementDetail {
+  week: StatementWeek;
+  statement: RiderStatement;
+  /** Unpaid corrections made after the week ended; not part of `duePaise`. */
+  laterCorrectionsPaise: number;
+  lines: {
+    id: string;
+    deliveryId: string | null;
+    kind: string;
+    amountPaise: number;
+    distanceKm: number | null;
+    note: string | null;
+    paid: boolean;
+    at: string;
+  }[];
+  payouts: { id: string; amountPaise: number; reference: string; note: string | null; at: string }[];
+}
+
 export const adminApi = {
   login: (email: string, password: string) =>
     post<{ admin: AdminMe; session: AdminSession }>("/admin/auth/login", { email, password }),
@@ -359,6 +392,20 @@ export const adminApi = {
   riderDocumentUrl: (riderId: string, documentId: string) => get<{ url: string; expiresInSeconds: number }>(`/admin/riders/${riderId}/documents/${documentId}/url`),
   decideRider: (riderId: string, decision: 'approve' | 'reject' | 'suspend' | 'reinstate', reason?: string) =>
     post<AdminRiderDetail>(`/admin/riders/${riderId}/${decision}`, reason ? { reason } : {}),
+  /** Weekly rider pay (migration 0068). `week` is any date in the week; none = the last finished one. */
+  riderStatements: (params: { week?: string; page?: number }) =>
+    send<{
+      week: StatementWeek;
+      statements: RiderStatement[];
+      totals: { totalPaise: number; duePaise: number };
+      ready: boolean;
+    }>({ method: "get", url: "/admin/riders/statements", params }),
+  riderStatement: (riderId: string, week: string) =>
+    get<RiderStatementDetail>(`/admin/riders/${riderId}/statement`, { week }),
+  payRiderStatement: (
+    riderId: string,
+    body: { week: string; amountPaise: number; reference: string },
+  ) => post<RiderStatementDetail>(`/admin/riders/${riderId}/statement/paid`, body),
   recordRiderPayout: (riderId: string, body: { reference: string; note?: string }) => post<AdminRiderDetail>(`/admin/riders/${riderId}/payouts`, body),
   /** A signed correction to a rider's pay (migration 0059); the same key twice changes nothing. */
   adjustRiderEarnings: (riderId: string, body: { amountPaise: number; note: string; key: string }) => post<AdminRiderDetail>(`/admin/riders/${riderId}/adjustments`, body),

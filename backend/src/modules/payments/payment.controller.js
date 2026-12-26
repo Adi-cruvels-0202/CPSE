@@ -1,7 +1,9 @@
 import { asyncHandler } from '../../lib/asyncHandler.js';
+import { notFound } from '../../lib/errors.js';
 import { sendSuccess } from '../../lib/response.js';
 import { env } from '../../config/env.js';
 import { paymentMethods } from './provider.js';
+import { webhookHeaders } from './razorpay.provider.js';
 import * as paymentService from './payment.service.js';
 
 /** Checklist 7.3 */
@@ -27,14 +29,28 @@ export const verify = asyncHandler(async (req, res) => {
  * mis-signed call never reaches the database.
  */
 export const webhook = asyncHandler(async (req, res) => {
+  // The mock's address. With a real gateway on, nobody may confirm a payment through it.
+  if (env.PAYMENT_PROVIDER !== 'mock') throw notFound('Webhook');
   const result = await paymentService.handleWebhook({
     rawBody: req.rawBody ?? '',
     signature: req.get('x-cpse-signature'),
     body: req.body,
-    providerName: env.PAYMENT_PROVIDER,
+    providerName: 'mock',
   });
 
   // Always 200 once the signature checks out: a gateway retries anything else
   // forever, and "we already had this event" is not an error.
+  sendSuccess(res, result);
+});
+
+export const razorpayWebhook = asyncHandler(async (req, res) => {
+  if (!env.RAZORPAY_WEBHOOK_SECRET) throw notFound('Webhook');
+  const result = await paymentService.handleWebhook({
+    rawBody: req.rawBody ?? '',
+    signature: req.get(webhookHeaders.signature),
+    eventId: req.get(webhookHeaders.eventId),
+    body: req.body,
+    providerName: 'razorpay',
+  });
   sendSuccess(res, result);
 });

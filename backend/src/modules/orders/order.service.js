@@ -163,7 +163,7 @@ export async function createOrder(customerId, input, { idempotencyKey = null } =
       coin_discount_paise: line.coinDiscountPaise ?? 0,
     })),
     payment: isOnline
-      ? { provider: 'mock', amount_paise: totals.totalPaise, currency: 'INR', status: 'pending' }
+      ? { provider: env.PAYMENT_PROVIDER ?? 'mock', amount_paise: totals.totalPaise, currency: 'INR', status: 'pending' }
       : null,
   };
 

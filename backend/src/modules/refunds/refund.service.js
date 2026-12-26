@@ -31,7 +31,11 @@ export const REFUND_COLUMNS = `
   created_at, updated_at, kind, substitution_id
 `;
 
-/** Attempts at the provider before an unreachable refund is declared failed. */
+/**
+ * Attempts at the provider before an unanswered refund counts as stuck. It is
+ * never declared failed for that: the money may have gone, and a refund marked
+ * failed is money that can be paid out again.
+ */
 export const MAX_PROVIDER_ATTEMPTS = 5;
 
 export const REFUND_STATUS_LABELS = {
@@ -203,6 +207,9 @@ export async function updateRefundState(refundId, toStatus, details = {}) {
     if (/REFUND_ALREADY_LIVE/.test(error.message ?? '')) {
       throw conflict('Another refund for this payment is already in progress.');
     }
+    if (/REFUND_EXCEEDS_PAYMENT/.test(error.message ?? '')) {
+      throw conflict('This money has already been returned with another refund for the order.');
+    }
     if (/REFUND_NOT_FOUND/.test(error.message ?? '')) throw notFound('Refund');
     logger.error('record_refund_update failed', { refundId, toStatus, code: error.code, message: error.message });
     throw internal('Could not update the refund.');
@@ -225,7 +232,7 @@ export async function settleRefund(refundRow) {
 
   const { data: payment, error } = await supabaseAdmin
     .from('payments')
-    .select('id, order_id, parent_payment_id, provider, provider_ref, amount_paise, currency, status')
+    .select('id, order_id, parent_payment_id, provider, provider_ref, amount_paise, currency, status, raw_payload')
     .eq('id', refundRow.payment_id)
     .maybeSingle();
   if (error || !payment) {
@@ -235,7 +242,7 @@ export async function settleRefund(refundRow) {
   let providerPayment = payment;
   if (payment.parent_payment_id) {
     const { data: parent, error: parentError } = await supabaseAdmin.from('payments')
-      .select('id, order_id, provider, provider_ref, amount_paise, currency, status')
+      .select('id, order_id, provider, provider_ref, amount_paise, currency, status, raw_payload')
       .eq('id', payment.parent_payment_id).maybeSingle();
     if (parentError || !parent) {
       logger.error('Combined refund has no readable parent payment', { refundId: refundRow.id });
@@ -261,12 +268,6 @@ export async function settleRefund(refundRow) {
       attempts,
       reason: providerError?.message ?? String(providerError),
     });
-    if (attempts >= MAX_PROVIDER_ATTEMPTS) {
-      await updateRefundState(refundRow.id, 'failed', {
-        source: 'system',
-        failureReason: `The payment partner could not be reached after ${attempts} attempts.`,
-      });
-    }
     return (await loadRefund(refundRow.id)) ?? refundRow;
   }
 
@@ -318,21 +319,32 @@ export async function refundLateCapture(orderId) {
   });
   if (error) {
     logger.error('Could not open a refund for a late payment', { orderId, message: error.message });
-    return null;
+    // The caller must not count this as done: it is asked again until it works.
+    throw internal('Could not open the refund.');
   }
   if (data) await afterOrderEnded(orderId);
   return data;
 }
 
 /** A provider's refund webhook (already signature-verified by the provider module). */
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export async function handleRefundEvent(providerName, event) {
-  const { data: refund, error } = await supabaseAdmin
+  let { data: refund, error } = await supabaseAdmin
     .from('refunds')
     .select(REFUND_COLUMNS)
     .eq('provider', providerName)
     .eq('provider_refund_ref', event.providerRefundRef)
     .maybeSingle();
   if (error) throw internal('Could not load the refund.');
+  // The event can overtake our own request's answer: the reference is not saved
+  // yet, but the refund carries our id.
+  // Only for "refunded": after a retry, late news of the earlier try must not
+  // be taken for news of the new one, unless it says the money did arrive.
+  if (!refund && event.status === 'refunded' && UUID.test(event.refundId ?? '')) {
+    const early = await loadRefund(event.refundId);
+    if (early?.provider === providerName && !early.provider_refund_ref) refund = early;
+  }
   if (!refund) {
     logger.warn('Refund webhook for an unknown reference', { providerRefundRef: event.providerRefundRef });
     return { applied: false, reason: 'UNKNOWN_REFUND' };
@@ -340,6 +352,7 @@ export async function handleRefundEvent(providerName, event) {
 
   const result = await updateRefundState(refund.id, event.status, {
     source: 'webhook',
+    providerRefundRef: event.providerRefundRef,
     providerEventId: event.eventId,
     failureReason: event.failureReason,
     raw: event.raw,
@@ -354,6 +367,7 @@ export async function handleRefundEvent(providerName, event) {
  */
 export async function reconcileRefunds({ now = new Date(), retryAfterSeconds = 60 } = {}) {
   const summary = { sent: 0, settled: 0, failed: 0, stillProcessing: 0 };
+  let stuck = 0;
 
   const { data: open, error } = await supabaseAdmin
     .from('refunds')
@@ -367,8 +381,14 @@ export async function reconcileRefunds({ now = new Date(), retryAfterSeconds = 6
   for (const row of open ?? []) {
     if (row.status === 'initiated') {
       const last = row.last_attempt_at ? new Date(row.last_attempt_at).getTime() : 0;
-      if (now.getTime() - last < retryAfterSeconds * 1000) continue;
+      // 1, 2, 4 … minutes between tries, up to an hour.
+      const wait = Math.min(3600, retryAfterSeconds * 2 ** Math.max(0, Math.min(row.attempts, 10) - 1));
+      if (now.getTime() - last < wait * 1000) {
+        if (row.attempts >= MAX_PROVIDER_ATTEMPTS) stuck += 1;
+        continue;
+      }
       const after = await settleRefund(row);
+      if (after.status === 'initiated' && after.attempts >= MAX_PROVIDER_ATTEMPTS) stuck += 1;
       summary.sent += 1;
       if (after.status === 'failed') summary.failed += 1;
       continue;
@@ -395,6 +415,8 @@ export async function reconcileRefunds({ now = new Date(), retryAfterSeconds = 6
       summary.stillProcessing += 1;
     }
   }
+  // Everything else was handled; the failed run is how operations hear about these.
+  if (stuck) throw new Error(`${stuck} refund(s) have had no answer from the payment partner after ${MAX_PROVIDER_ATTEMPTS} or more tries.`);
   return summary;
 }
 
@@ -446,7 +468,13 @@ export async function retryRefund(store, refundId) {
   if (row.method !== 'provider') {
     throw unprocessable('NOT_A_GATEWAY_REFUND', 'Only a refund to the original payment method can be retried.');
   }
-  await updateRefundState(row.id, 'initiated', { source: 'merchant', note: 'Retried by the store' });
+  // The gateway gives a retry its own reference; the failed one goes to the history.
+  const { error } = await supabaseAdmin.from('refunds').update({ provider_refund_ref: null }).eq('id', row.id).eq('status', 'failed');
+  if (error) throw internal('Could not retry the refund.');
+  await updateRefundState(row.id, 'initiated', {
+    source: 'merchant',
+    note: row.provider_refund_ref ? `Retried by the store (earlier reference ${row.provider_refund_ref})` : 'Retried by the store',
+  });
   await settleRefund(await loadRefund(row.id));
   return getStoreRefund(store, refundId);
 }

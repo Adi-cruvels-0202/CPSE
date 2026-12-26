@@ -13,6 +13,9 @@ export const verifyPaymentSchema = z
   .object({
     providerRef: z.string().trim().min(1).max(200).optional(),
     outcome: z.enum(['success', 'failure', 'cancel', 'pending']).optional(),
+    // Razorpay Checkout's answer; checked against its signature, then with Razorpay.
+    razorpayPaymentId: z.string().trim().regex(/^pay_\w{1,60}$/).optional(),
+    razorpaySignature: z.string().trim().regex(/^[0-9a-fA-F]{64}$/).optional(),
   })
   .strict();
 
@@ -33,3 +36,6 @@ export const webhookSchema = z
     message: 'A webhook must name the payment (providerRef) or the refund (providerRefundRef).',
     path: ['providerRef'],
   });
+
+/** Razorpay's envelope. Only the signed raw body is read; this turns away what is not an event at all. */
+export const razorpayWebhookSchema = z.object({ event: z.string().trim().min(1).max(100) }).passthrough();

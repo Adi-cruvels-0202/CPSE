@@ -1,5 +1,5 @@
 /**
- * The payment abstraction — checklist 7.1, decision D7.
+ * The payment abstraction — checklist 7.1, decision D7. Functions may be async.
  *
  * Every provider implements the same four functions, and nothing outside this
  * folder knows which one is configured. Swapping the mock for Razorpay or
@@ -24,10 +24,11 @@
  */
 
 import { env } from '../../config/env.js';
-import { internal } from '../../lib/errors.js';
+import { conflict, internal } from '../../lib/errors.js';
 import * as mockProvider from './mock.provider.js';
+import * as razorpayProvider from './razorpay.provider.js';
 
-const providers = { mock: mockProvider };
+const providers = { mock: mockProvider, razorpay: razorpayProvider };
 
 export function paymentProvider(name = env.PAYMENT_PROVIDER) {
   const provider = providers[name];
@@ -35,6 +36,18 @@ export function paymentProvider(name = env.PAYMENT_PROVIDER) {
   // back to the mock and accepting money that was never taken.
   if (!provider) throw internal(`Payment provider "${name}" is not configured.`);
   return provider;
+}
+
+/**
+ * The provider for a payment a customer is about to make or confirm. Once a
+ * real gateway is on, a payment opened on the mock can no longer be confirmed:
+ * the mock would say "paid" for money nobody sent.
+ */
+export function providerForPaying(name) {
+  if (name === 'mock' && env.PAYMENT_PROVIDER !== 'mock') {
+    throw conflict('This payment was started before our payment partner changed. Please place the order again.');
+  }
+  return paymentProvider(name);
 }
 
 /** Checklist 7.3. The platform's methods, independent of any one provider. */

@@ -347,9 +347,10 @@ merchant edits a product or the customer deletes the address.
 | | |
 |---|---|
 | `GET /payments/methods` | **public.** What the platform can take — the checkout screen needs it before anything exists. |
-| `POST /payments/:orderId/initiate` | Bearer, no body. → `{ payment, clientPayload }`. |
-| `POST /payments/:orderId/verify` | Bearer. `{ providerRef? }`. The client's claim is a prompt to ask the provider, not an answer. |
-| `POST /payments/webhook` | **public**, signature-authenticated. `X-CPSE-Signature: <hex>` = HMAC-SHA256 of the **raw request body** with `PAYMENT_WEBHOOK_SECRET`. Idempotent. |
+| `POST /payments/:orderId/initiate` | Bearer, no body. → `{ payment, clientPayload }`. Mock: `clientPayload.checkoutUrl` is the page to open. Razorpay: `{ provider: 'razorpay', keyId, providerRef (the Razorpay order), amountPaise, currency, orderNumber, checkoutUrl }`, to open Checkout with. Partner not answering: **503 `PAYMENT_PARTNER_UNAVAILABLE`**. |
+| `POST /payments/:orderId/verify` | Bearer. Mock: `{ providerRef?, outcome? }`. Razorpay: `{ razorpayPaymentId?, razorpaySignature? }` from Checkout (a wrong signature is **400**), or `{}` to ask again. The client's claim is a prompt to ask the provider, not an answer. |
+| `POST /payments/webhook` | **public**, signature-authenticated. `X-CPSE-Signature: <hex>` = HMAC-SHA256 of the **raw request body** with `PAYMENT_WEBHOOK_SECRET`. Idempotent. Mock provider only: **404** while a real gateway is on. |
+| `POST /payments/webhook/razorpay` | **public**, signature-authenticated: `X-Razorpay-Signature` = HMAC-SHA256 of the raw body with `RAZORPAY_WEBHOOK_SECRET` (**404** while that is not set). Acts on `payment.captured`, `order.paid`, `payment.failed`, `refund.created`, `refund.processed`, `refund.failed`; other events are acknowledged. A repeat of a finished `x-razorpay-event-id` changes nothing (`DUPLICATE_EVENT`). |
 
 **An order is never marked paid on a client's say-so.** A cash order is `placed`
 immediately. An online order is created as `pending_payment` and becomes `placed`
@@ -763,7 +764,7 @@ Customers see the refund on `GET /orders/:id` (`order.refund`, with its
 |---|---|
 | `GET /merchant/stores/:storeId/refunds` | Bearer, merchant. `?status=initiated,processing&page=&limit=` → `{ refunds }` (each with `orderNumber`), newest first. |
 | `GET /merchant/stores/:storeId/refunds/:refundId` | Bearer, merchant. `{ refund }` with its `events`. |
-| `POST /merchant/stores/:storeId/refunds/:refundId/retry` | Bearer, merchant. No body. A `failed` gateway refund is sent again → `{ refund }`. Anything else is **409**; a non-gateway refund is **422 `NOT_A_GATEWAY_REFUND`**. |
+| `POST /merchant/stores/:storeId/refunds/:refundId/retry` | Bearer, merchant. No body. A `failed` gateway refund is sent again → `{ refund }`. Anything else is **409**, also when the money has since gone back with another refund of the order; a non-gateway refund is **422 `NOT_A_GATEWAY_REFUND`**. |
 | `POST /merchant/stores/:storeId/refunds/:refundId/confirm-cash` | Bearer, merchant. `{ note? }`. Records that a cash refund was handed back → `{ refund }`. Not a cash refund: **422 `NOT_A_CASH_REFUND`**. |
 
 Refund webhooks arrive on `POST /payments/webhook` with

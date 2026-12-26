@@ -53,6 +53,7 @@ export function createApp() {
     next();
   });
 
+  const razorpay = env.PAYMENT_PROVIDER === 'razorpay';
   // Now that the app is served from here, helmet's CSP applies to it too.
   // In production the built app needs one relaxation: product images are
   // remote URLs, and the default `img-src 'self' data:` would blank them.
@@ -61,12 +62,16 @@ export function createApp() {
   // stands down entirely there.
   app.use(
     helmet({
+      // A bank's 3-D Secure window has to be able to report back to Checkout.
+      ...(razorpay ? { crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' } } : {}),
       contentSecurityPolicy: env.isProduction
         ? {
             useDefaults: true,
             directives: {
               'img-src': ["'self'", 'data:', 'https:'],
-              'script-src': ["'self'", (req, res) => `'nonce-${res.locals.cspNonce}'`],
+              'script-src': ["'self'", (req, res) => `'nonce-${res.locals.cspNonce}'`, ...(razorpay ? ['https://checkout.razorpay.com'] : [])],
+              // Razorpay Checkout runs in its own frame; only allowed while it is in use.
+              ...(razorpay ? { 'frame-src': ["'self'", 'https://*.razorpay.com'], 'connect-src': ["'self'", 'https://*.razorpay.com'] } : {}),
               // No nonce for styles: a nonce makes browsers ignore 'unsafe-inline',
               // which blocked the <style> tags sonner (toasts) and vaul (drawers)
               // add at runtime. Scripts keep the nonce; styles cannot run code.

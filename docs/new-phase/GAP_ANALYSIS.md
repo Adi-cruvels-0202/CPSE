@@ -56,7 +56,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 |---|---|---|
 | Permanent storefront URL `/store/<slug>` | ✅ | Phase 1: old slugs are kept in `store_slug_history` (`0056`), still open the shop, and can't be taken by another shop; V2 moves the address bar to the current slug |
 | Storefront content (name, logo, address, hours, catalogue, availability, prices, delivery/pickup, ordering) | ✅ | Existing shop page |
-| Storefront: payment options and support details | ⚠️ | Check that both are visible on the shop page |
+| Storefront: payment options and support details | ✅ | "Ways to pay" and "Need help? Ask the shop" (phone, email) on `/v2/store/<slug>`, from the shop's own settings |
 | "Connect your shop to Google Maps" onboarding step | ✅ | Phase 1: prompt on V2 store settings, guided checklist |
 | Option A (not listed) and Option B (already listed) flows | ✅ | Phase 1: guided, merchant-reported; no Google API calls |
 | Merchant dashboard Google section | ✅ | V2 *Store → Google Maps* tab |

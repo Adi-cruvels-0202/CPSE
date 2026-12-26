@@ -1,19 +1,27 @@
-import { useEffect, type ReactNode } from "react";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useEffect, useRef, type ReactNode } from "react";
+import { useRouter } from "@tanstack/react-router";
 import { useAuth } from "./auth";
 import { LoadingRegion, Skel } from "@/components/cpse/States";
 
 /** Client-side gate for customer pages, mirroring the original RequireAuth. */
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { status } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const router = useRouter();
+  const redirecting = useRef(false);
 
+  // The address is read when we redirect, not subscribed to: it already says
+  // /login while this page is still on screen, so following it would redirect
+  // again and again (React error #185).
   useEffect(() => {
-    if (status === "signedOut") {
-      navigate({ to: "/login", search: { next: location.href }, replace: true });
+    if (status !== "signedOut") {
+      redirecting.current = false;
+      return;
     }
-  }, [status, navigate, location.href]);
+    if (redirecting.current) return;
+    redirecting.current = true;
+    const next = router.state.location.href;
+    void router.navigate({ to: "/login", search: { next }, replace: true });
+  }, [status, router]);
 
   if (status !== "signedIn") {
     return (

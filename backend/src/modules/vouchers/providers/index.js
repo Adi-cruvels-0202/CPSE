@@ -15,7 +15,7 @@
  *       network, 5xx): the caller then must NOT return the coins, because
  *       the voucher may have been issued; reconciliation finds out.
  *
- *   status({ reference })
+ *   status({ reference, amountPaise })   (amountPaise: the face value ordered, to check what was issued)
  *       -> the issue() result shape, or { status: 'pending' } | { status: 'not_found' }
  */
 

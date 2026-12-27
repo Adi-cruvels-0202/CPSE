@@ -12,6 +12,10 @@
  *       outcome is unknown: the request then waits for reconciliation and is
  *       NEVER sent to another partner meanwhile (no double booking).
  *   cancel({ reference, bookingRef, reason }) -> { cancelled: boolean }
+ *       With no bookingRef (an answer that never came) the partner is asked by reference.
+ *   rebookSafe (optional, default true): false when the partner does not treat a
+ *       repeated reference as the same booking; a lost answer is then only looked
+ *       up, never booked again.
  *   status({ reference, bookingRef })
  *       -> { found: true, bookingRef, providerStatus, status, rider? } | { found: false }
  *   verifyWebhook({ rawBody, headers }) -> boolean

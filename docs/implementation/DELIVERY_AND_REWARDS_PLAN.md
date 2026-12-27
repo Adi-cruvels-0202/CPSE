@@ -314,14 +314,15 @@ Tests: backend `tests/integration/adminRoles.test.js` (11); admin app role tests
 | Limits (% of items, per-order coins/₹, minimum coins, minimum order, with or without coupons) | ✅ | `reward_settings`, Admin → Rewards |
 | Shops opt out; who pays the discount | ✅ | `store_reward_participation`, `reward_funding_records`; merchant → Loyalty, coupons & offers → CPSE coins |
 | Cancelled/rejected order returns coins | ✅ | `orders_return_redeemed_coins` trigger |
-| Hubble vouchers | ✅ on the mock provider | migration `0053_vouchers.sql`; `src/modules/vouchers` (provider interface, `mock`, `hubble` adapter to confirm against partner docs) |
+| Hubble vouchers | ✅ on the mock provider; Hubble adapter written to its published API | migration `0053_vouchers.sql`; `src/modules/vouchers` (provider interface, `mock`, `hubble`); `tests/partnerAdapters.test.js` |
 | Voucher safety: no charge without a voucher, no refund for an issued one | ✅ | coins taken with the order; definite failure returns them once; unknown outcome held for the `voucher-reconciliation` job |
 | Admin: brands on/off, catalogue sync, voucher orders, "ask provider now" | ✅ | Admin → Rewards → Brand vouchers (original and V2); codes never shown to admins |
 | Customer voucher catalogue and wallet | ✅ | customer app `/vouchers` (original and V2) |
 
-Before switching Hubble on: get partner credentials, confirm the endpoints and
-field names in `hubble.provider.js`, set `VOUCHER_PROVIDER=hubble` and the
-`HUBBLE_*` variables, sync the catalogue, and turn brands on one by one.
+Before switching Hubble on: set `HUBBLE_BASE_URL` (staging `https://api.dev.myhubble.money`)
+and the `HUBBLE_*` keys, set `VOUCHER_PROVIDER=hubble`, sync the catalogue, test
+issuing on staging, then turn brands on one by one. Production also needs Render's
+outgoing IPs whitelisted by Hubble and a funded Hubble wallet (E300 otherwise).
 
 Tests: backend `tests/integration/coinRedemption.test.js` (9), `tests/integration/vouchers.test.js` (14); customer `tests/checkout.test.jsx` (coins), `tests/vouchers.test.jsx` (5); admin `tests/admin-rewards.test.tsx`.
 
@@ -342,7 +343,7 @@ Tests: backend `tests/integration/coinRedemption.test.js` (9), `tests/integratio
 | Rider earnings separate from customer fee; payouts recorded without bank details (D6) | ✅ | `rider_earnings`, `rider_payouts`; `payouts.manage` (finance) |
 | Partner webhooks: signature, dedupe, never backwards; reconciliation of lost booking answers | ✅ | `delivery_webhook_events`; `POST /delivery/webhooks/:provider` |
 | Cancelled/rejected order calls off its delivery | ✅ | hook in `transitionOrder` + reconciliation sweep |
-| Rapido / Uber Direct live | ⏳ partner access | `rapido.provider.js` (placeholder paths), `uber.provider.js` (from Uber's published API) — confirm, then `RAPIDO_MODE=live` / `UBER_DIRECT_MODE=live` |
+| Rapido / Uber Direct live | ⏳ partner access | `rapido.provider.js` (placeholder paths), `uber.provider.js` (Uber Direct's published API: quote id carried to the booking, addresses sent, lost bookings found by `external_id`) — test in Uber's sandbox, then `RAPIDO_MODE=live` / `UBER_DIRECT_MODE=live` |
 | Proof-of-delivery photo | ⏳ later | the drop OTP is the proof today |
 
 Tests: backend `tests/integration/delivery.test.js` (17); merchant `tests/delivery.test.tsx`, `tests/admin-delivery.test.tsx`; customer `tests/delivery.test.jsx`.

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { env } from '../../config/env.js';
 import { supabaseAdmin } from '../../lib/supabase.js';
 import { AppError, conflict, internal, notFound, unprocessable, unauthorized } from '../../lib/errors.js';
 import { logger } from '../../lib/logger.js';
@@ -35,6 +36,8 @@ const RANK = { requested: 0, searching: 0, assigned: 1, picked_up: 2, in_transit
 const MAX_OTP_FAILURES = 5;
 const RIDER_SEEN_WITHIN_MS = 10 * 60_000;
 const LOST_BOOKING_GRACE_MS = 15 * 60_000;
+// A booking call may still be waiting for the partner's answer this long after it started.
+const BOOKING_SETTLE_MS = env.DELIVERY_PROVIDER_TIMEOUT_MS + 60_000;
 const PARTNER_POLL_MS = 5 * 60_000;
 
 export const STATUS_LABELS = {
@@ -332,15 +335,48 @@ async function enabledProviders() {
   return data ?? [];
 }
 
-const pointsOf = (row) => ({
-  pickup: { lat: num(row.pickup_lat), lng: num(row.pickup_lng) },
-  drop: { lat: num(row.drop_lat), lng: num(row.drop_lng) },
+const placeOf = (a) => {
+  if (!a) return null;
+  const lines = [a.line1, a.line2, a.landmark].map((l) => (l ?? '').trim()).filter(Boolean);
+  return { lines, city: a.city ?? '', state: a.state ?? '', postalCode: a.postalCode ?? '', country: a.country || 'IN' };
+};
+const textOf = (place) => (place ? [...place.lines, place.city, place.postalCode].filter(Boolean).join(', ') : undefined);
+
+/** The shop's address and the order's delivery address (its snapshot), for partners that need street addresses. */
+async function placesOf(row) {
+  const [{ data: store }, { data: order }] = await Promise.all([
+    supabaseAdmin.from('stores').select('address_line1, address_line2, city, state, postal_code, country').eq('id', row.store_id).maybeSingle(),
+    supabaseAdmin.from('orders').select('delivery_address').eq('id', row.order_id).maybeSingle(),
+  ]);
+  const pickup = store
+    ? placeOf({ line1: store.address_line1, line2: store.address_line2, city: store.city, state: store.state, postalCode: store.postal_code, country: store.country })
+    : null;
+  return { pickup, drop: placeOf(order?.delivery_address) };
+}
+
+/** When this request last started booking a partner; re-books do not move it. */
+async function bookingStartedAt(row) {
+  const { data } = await supabaseAdmin.from('delivery_status_history').select('created_at')
+    .eq('request_id', row.id).eq('to_status', 'requested').order('created_at', { ascending: false }).limit(1);
+  return new Date(data?.[0]?.created_at ?? row.created_at).getTime();
+}
+
+/** True while a booking call started for this request may still be waiting for the partner. */
+function bookingMayBeInFlight(row, now = new Date()) {
+  const last = Math.max(...[row.updated_at, row.last_checked_at].filter(Boolean).map((t) => new Date(t).getTime()), 0);
+  return now.getTime() - last < BOOKING_SETTLE_MS;
+}
+
+const pointsOf = (row, places = {}) => ({
+  pickup: { lat: num(row.pickup_lat), lng: num(row.pickup_lng), address: textOf(places.pickup), place: places.pickup ?? null },
+  drop: { lat: num(row.drop_lat), lng: num(row.drop_lng), address: textOf(places.drop), place: places.drop ?? null },
 });
 
 /** Quotes every enabled option (except `exclude`) and books the chosen one. */
 async function dispatch(row, { exclude = [] } = {}) {
   const s = await settings();
   const options = [];
+  let places = null;
   for (const p of await enabledProviders()) {
     if (exclude.includes(p.code)) continue;
     let q;
@@ -351,7 +387,8 @@ async function dispatch(row, { exclude = [] } = {}) {
         : { serviceable: false, reason: 'No CPSE rider is free nearby.' };
     } else {
       try {
-        q = await partner(p.code).quote({ reference: row.id, ...pointsOf(row), distanceKm: num(row.distance_km) });
+        places ??= await placesOf(row);
+        q = await partner(p.code).quote({ reference: row.id, ...pointsOf(row, places), distanceKm: num(row.distance_km) });
       } catch (error) {
         // Switched on in Admin but not usable here: no call was made, so count it.
         if (error?.code === 'DELIVERY_PROVIDER_UNAVAILABLE') {
@@ -406,13 +443,24 @@ async function bookPartner(row, chosen) {
     current = data;
   }
 
+  // Stamp the attempt: reconcile() leaves a booking alone while its answer may still come.
+  const { data: stamped } = await supabaseAdmin.from('delivery_requests')
+    .update({ last_checked_at: new Date().toISOString() }).eq('id', current.id).select('*').maybeSingle();
+  if (stamped) current = stamped;
+
   const order = await orderBrief(row.order_id);
   const { data: shop } = await supabaseAdmin.from('stores').select('name, phone').eq('id', row.store_id).maybeSingle();
+  const { data: providerRow } = await supabaseAdmin.from('delivery_providers').select('max_cost_paise').eq('code', chosen.code).maybeSingle();
   const { data: full } = await supabaseAdmin.from('orders').select('delivery_address').eq('id', row.order_id).maybeSingle();
   const drop = full?.delivery_address ?? {};
   try {
+    const places = await placesOf(row);
     const result = await partner(chosen.code).book({
-      reference: row.id, ...pointsOf(row), distanceKm: num(row.distance_km),
+      reference: row.id, ...pointsOf(row, places), distanceKm: num(row.distance_km),
+      // The partner's own id for the chosen quote (Uber books against it); absent on a re-book.
+      quoteRef: chosen.quoteRef ?? null,
+      // A partner that has to quote again (a re-book) must stay within the admin's limit.
+      maxCostPaise: providerRow?.max_cost_paise ?? null,
       parcel: { description: `Order ${order?.order_number ?? ''}`.trim() },
       contacts: { pickup: { name: shop?.name ?? 'Shop', phone: shop?.phone ?? null }, drop: { name: drop.recipientName ?? 'Customer', phone: drop.phone ?? null } },
     });
@@ -429,11 +477,48 @@ async function bookPartner(row, chosen) {
 }
 
 /** Applies what a partner says (booking answer, status poll or webhook). Never moves backwards. */
-async function applyPartnerUpdate(row, { bookingRef, providerStatus, status, rider, source = 'provider' }) {
+/** Calls off a partner booking we must not keep (booked twice, or for a request already closed). */
+async function cancelStray(row, bookingRef, why) {
+  logger.error('calling off a partner booking we did not keep', { requestId: row.id, provider: row.provider, bookingRef, why });
+  try {
+    const { cancelled } = await partner(row.provider).cancel({ reference: row.id, bookingRef, reason: why });
+    if (!cancelled) logger.error('partner would not cancel a stray booking — call them', { requestId: row.id, provider: row.provider, bookingRef });
+  } catch (error) {
+    logger.error('could not cancel a stray booking — call the partner', { requestId: row.id, provider: row.provider, bookingRef, reason: error?.message });
+  }
+}
+
+async function applyPartnerUpdate(row, { bookingRef, providerStatus, status, rider, pricePaise, source = 'provider' }) {
+  const partnerEnded = status === 'cancelled' || status === 'failed';
+  if (bookingRef && row.booking_ref && row.booking_ref !== bookingRef) {
+    // A second booking for one request: keep the first, call this one off.
+    if (!partnerEnded) await cancelStray(row, bookingRef, 'A second booking for the same delivery.');
+    return row;
+  }
+  if (bookingRef && !row.booking_ref) {
+    // Claim the booking once; a concurrent answer may have claimed another.
+    const { data: claimed } = await supabaseAdmin.from('delivery_requests')
+      .update({ booking_ref: bookingRef, ...(Number.isInteger(pricePaise) ? { provider_cost_paise: pricePaise } : {}) })
+      .eq('id', row.id).is('booking_ref', null).select('*').maybeSingle();
+    if (claimed) {
+      row = claimed;
+    } else {
+      const { data: fresh } = await supabaseAdmin.from('delivery_requests').select('*').eq('id', row.id).maybeSingle();
+      if (fresh?.booking_ref && fresh.booking_ref !== bookingRef) {
+        if (!partnerEnded) await cancelStray(fresh, bookingRef, 'A second booking for the same delivery.');
+        return fresh;
+      }
+      row = fresh ?? row;
+    }
+    // The answer came after the request was closed (cancelled while the booking was on its way).
+    if (['cancelled', 'failed'].includes(row.status) && !partnerEnded) {
+      await cancelStray(row, bookingRef, 'The delivery was closed before the partner confirmed it.');
+      return row;
+    }
+  }
   const patch = {
     last_checked_at: new Date().toISOString(),
     ...(providerStatus ? { provider_status: providerStatus } : {}),
-    ...(bookingRef && !row.booking_ref ? { booking_ref: bookingRef } : {}),
     ...(rider?.name ? { partner_rider_name: rider.name } : {}),
     ...(rider?.phone ? { partner_rider_phone: rider.phone } : {}),
   };
@@ -689,6 +774,9 @@ export async function repairRiderEarnings({ now = new Date() } = {}) {
 
 async function cancelRequest(row, { reason, source }) {
   if (!OPEN.includes(row.status)) return row;
+  if (EXTERNAL.includes(row.provider) && row.status === 'requested' && !row.booking_ref && source !== 'admin' && bookingMayBeInFlight(row)) {
+    throw new AppError(503, 'PARTNER_UNREACHABLE', `${PROVIDER_LABELS[row.provider]} is still confirming the booking. Try again in a minute.`);
+  }
   if (EXTERNAL.includes(row.provider) && (row.booking_ref || row.status === 'requested')) {
     try {
       const { cancelled } = await partner(row.provider).cancel({ reference: row.id, bookingRef: row.booking_ref, reason });
@@ -881,15 +969,21 @@ export async function reconcile({ now = new Date() } = {}) {
       if (!EXTERNAL.includes(row.provider)) continue;
 
       if (row.status === 'requested' && !row.booking_ref) {
+        // The first booking call may still be waiting for its answer: never book alongside it.
+        if (bookingMayBeInFlight(row, now)) continue;
         // A booking whose answer was lost: ask by our reference, never book elsewhere.
         const answer = await partner(row.provider).status({ reference: row.id, bookingRef: null });
         if (answer.found) {
           await applyPartnerUpdate(row, answer);
           summary.bookingsFound += 1;
-        } else if (now - new Date(row.updated_at) < LOST_BOOKING_GRACE_MS) {
-          const quote = { code: row.provider, pricePaise: row.provider_cost_paise };
-          await bookPartner(row, quote);
-          summary.rebooked += 1;
+        } else if (now - (await bookingStartedAt(row)) < LOST_BOOKING_GRACE_MS) {
+          // Book again only with a partner that treats our reference as the same booking;
+          // with any other, keep asking until the grace period ends (never a second courier).
+          if (partner(row.provider).rebookSafe !== false) {
+            const quote = { code: row.provider, pricePaise: row.provider_cost_paise };
+            await bookPartner(row, quote);
+            summary.rebooked += 1;
+          }
         } else {
           const reason = `${PROVIDER_LABELS[row.provider]} never confirmed the booking. Ask again, or deliver it with your own staff.`;
           await setStatus(row, 'failed', 'system', { note: reason, patch: { failure_reason: reason } });

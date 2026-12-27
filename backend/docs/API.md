@@ -1024,7 +1024,7 @@ Admin settings add `redemptionEnabled` (off by default), `minRedeemCoins`,
 The merchant order carries `coins: { used, discountPaise } | null`.
 
 **Brand vouchers bought with coins (migration 0053).** Provider: `mock`
-until Hubble partner access (`VOUCHER_PROVIDER`). The coins are taken in the
+or `hubble` (`VOUCHER_PROVIDER`; the Hubble adapter follows docs.myhubble.money/api and needs `HUBBLE_BASE_URL` and the partner keys; Hubble refuses a reused reference with E160, which is answered by looking the order up, never as a failure). The coins are taken in the
 same transaction that creates the voucher order (`create_voucher_order`);
 the provider is then asked to issue with our voucher order id as its
 reference. A definite provider failure returns the coins once

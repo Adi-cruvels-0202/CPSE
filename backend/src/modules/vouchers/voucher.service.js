@@ -186,15 +186,17 @@ async function attemptIssue(id, customer = null) {
   try {
     const provider = voucherProvider(row.provider);
     let who = customer;
-    if (!who) {
-      const { data: c } = await supabaseAdmin.from('customers').select('full_name, email').eq('id', row.customer_id).maybeSingle();
-      who = { name: c?.full_name ?? null, email: c?.email ?? null };
+    // The signed-in customer may not carry a phone; read the profile then.
+    if (!who || who.phone === undefined) {
+      const { data: c } = await supabaseAdmin.from('customers').select('full_name, email, phone').eq('id', row.customer_id).maybeSingle();
+      who = { name: c?.full_name ?? null, email: c?.email ?? null, phone: c?.phone ?? null };
     }
     result = await provider.issue({
       reference: row.id,
       providerBrandId: brand?.provider_brand_id,
       amountPaise: row.denomination_paise,
-      customer: { name: who.full_name ?? who.name ?? null, email: who.email ?? null },
+      // Hubble needs a name, phone and email for a customer order; nothing more is sent.
+      customer: { name: who.full_name ?? who.name ?? null, email: who.email ?? null, phone: who.phone ?? null },
     });
   } catch (error) {
     // Unknown outcome (or the provider is switched off): keep the coins held.
@@ -270,7 +272,7 @@ async function reconcileOne(row, { now, force = false }) {
     return 'issuing';
   }
   try {
-    answer = await provider.status({ reference: row.id });
+    answer = await provider.status({ reference: row.id, amountPaise: row.denomination_paise });
   } catch (error) {
     if (!(error instanceof ProviderUnavailable)) logger.warn('voucher status check failed', { voucherOrderId: row.id, reason: error?.message });
     return 'issuing';

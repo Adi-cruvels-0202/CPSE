@@ -221,12 +221,40 @@ describe('partners', () => {
     expect(delivery).toMatchObject({ status: 'requested', provider: 'rapido', bookingRef: null });
 
     __mocks.rapido.__setMode('normal');
-    const summary = await reconcile({ now: new Date(Date.now() + 60_000) });
+    // While the first booking call may still be waiting for its answer, nothing is looked up or booked.
+    const early = await reconcile({ now: new Date(Date.now() + 5_000) });
+    expect(early.bookingsFound + early.rebooked).toBe(0);
+    const summary = await reconcile({ now: new Date(Date.now() + 2 * 60_000) });
     expect(summary.bookingsFound).toBe(1);
     const after = (await merchantView(ctx)).delivery;
     expect(after).toMatchObject({ status: 'assigned', provider: 'rapido' });
     expect(after.bookingRef).toMatch(/^RAPIDO-/);
     expect(__mocks.uber_direct.__booking(delivery.id)).toBeNull();
+  });
+
+  it('a partner that cannot dedupe a booking is never booked twice: looked up until the grace period, then failed', async () => {
+    const ctx = await setup({ partners: ['rapido'] });
+    __mocks.rapido.__setMode('timeout');
+    expectStatus(await request(ctx), 200);
+    // The partner's lookup by our reference finds nothing.
+    const statusSpy = vi.spyOn(__mocks.rapido, 'status').mockResolvedValue({ found: false });
+    const bookSpy = vi.spyOn(__mocks.rapido, 'book');
+    __mocks.rapido.rebookSafe = false;
+    try {
+      for (const minutes of [2, 5, 10]) {
+        const run = await reconcile({ now: new Date(Date.now() + minutes * 60_000) });
+        expect(run.rebooked).toBe(0);
+      }
+      expect(bookSpy).not.toHaveBeenCalled();
+      expect((await merchantView(ctx)).delivery.status).toBe('requested');
+      const late = await reconcile({ now: new Date(Date.now() + 16 * 60_000) });
+      expect(late.failed).toBe(1);
+      expect((await merchantView(ctx)).delivery.status).toBe('failed');
+    } finally {
+      delete __mocks.rapido.rebookSafe;
+      statusSpy.mockRestore();
+      bookSpy.mockRestore();
+    }
   });
 
   it('nothing available: fails with a reason, and the shop can ask again later', async () => {
@@ -248,6 +276,77 @@ describe('partners', () => {
 });
 
 describe('cancelling a delivery', () => {
+  it('a booking still waiting for its answer cannot be closed by the shop; once old, the partner is asked by our reference', async () => {
+    const ctx = await setup({ partners: ['rapido'] });
+    __mocks.rapido.__setMode('timeout');
+    const { delivery } = expectStatus(await request(ctx), 200);
+    __mocks.rapido.__setMode('normal');
+
+    const early = await call('post', `${ctx.base}/delivery/cancel`, ctx.shop.merchant, { reason: 'Customer will collect' });
+    expect(early.status).toBe(503);
+    expect(early.body.error.code).toBe('PARTNER_UNREACHABLE');
+    expect((await merchantView(ctx)).delivery.status).toBe('requested');
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      expectStatus(await call('post', `${ctx.base}/delivery/cancel`, ctx.shop.merchant, { reason: 'Customer will collect' }), 200);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await merchantView(ctx)).delivery.status).toBe('cancelled');
+    expect(__mocks.rapido.__booking(delivery.id).providerStatus).toBe('CANCELLED');
+  });
+
+  it('a booking answer that arrives after the delivery was closed is called off and remembered', async () => {
+    const ctx = await setup({ partners: ['rapido'] });
+    __mocks.rapido.__setMode('timeout');
+    const { delivery } = expectStatus(await request(ctx), 200);
+    __mocks.rapido.__setMode('normal');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 2 * 60_000);
+      expectStatus(await call('post', `${ctx.base}/delivery/cancel`, ctx.shop.merchant, { reason: 'Customer will collect' }), 200);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const cancelSpy = vi.spyOn(__mocks.rapido, 'cancel').mockResolvedValueOnce({ cancelled: true });
+    const parseSpy = vi.spyOn(__mocks.rapido, 'parseWebhook').mockReturnValueOnce({
+      eventId: 'late-1', reference: delivery.id, bookingRef: 'RAPIDO-LATE', providerStatus: 'ALLOTTED', status: 'assigned', rider: null,
+    });
+    try {
+      expectStatus(await webhook('rapido', { eventId: 'late-1', reference: delivery.id, status: 'ALLOTTED' }), 200);
+      expect(cancelSpy).toHaveBeenCalledWith(expect.objectContaining({ reference: delivery.id, bookingRef: 'RAPIDO-LATE' }));
+    } finally {
+      cancelSpy.mockRestore();
+      parseSpy.mockRestore();
+    }
+    expect(await sql('select status, booking_ref from delivery_requests where id = $1', [delivery.id]))
+      .toEqual([{ status: 'cancelled', booking_ref: 'RAPIDO-LATE' }]);
+  });
+
+  it('a second booking for one delivery is called off; the first is kept', async () => {
+    const ctx = await setup({ partners: ['rapido'] });
+    const { delivery } = expectStatus(await request(ctx), 200);
+    const first = (await merchantView(ctx)).delivery.bookingRef;
+    expect(first).toMatch(/^RAPIDO-/);
+
+    const cancelSpy = vi.spyOn(__mocks.rapido, 'cancel').mockResolvedValueOnce({ cancelled: true });
+    const parseSpy = vi.spyOn(__mocks.rapido, 'parseWebhook').mockReturnValueOnce({
+      eventId: 'dup-1', reference: delivery.id, bookingRef: 'RAPIDO-SECOND', providerStatus: 'PICKED_UP', status: 'picked_up', rider: null,
+    });
+    try {
+      expectStatus(await webhook('rapido', { eventId: 'dup-1', reference: delivery.id, status: 'PICKED_UP' }), 200);
+      expect(cancelSpy).toHaveBeenCalledWith(expect.objectContaining({ bookingRef: 'RAPIDO-SECOND' }));
+    } finally {
+      cancelSpy.mockRestore();
+      parseSpy.mockRestore();
+    }
+    const after = (await merchantView(ctx)).delivery;
+    expect(after).toMatchObject({ status: 'assigned', bookingRef: first });
+  });
+
   it('no answer from the partner is not a cancellation: it stays open, and no second courier is booked', async () => {
     const ctx = await setup({ partners: ['rapido', 'uber_direct'] });
     const { delivery } = expectStatus(await request(ctx), 200);

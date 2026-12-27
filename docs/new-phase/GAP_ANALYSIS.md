@@ -47,7 +47,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Delivery zones, providers, priorities, pricing | ✅ | Admin → Delivery (rules, partners, zones) |
 | Reports: cancellations and failures; performance by provider **and region** | ✅ | Admin → Delivery → Reports (`feature/delivery-reports`): date range (India dates, ≤ 92 days), partner and zone filters; figures by partner, zone and day; failure and cancellation reasons and who stopped them; CSV without customer details. No migration |
 | Rapido adapter | ⏳ | `providers/rapido.provider.js` uses placeholder paths; `RAPIDO_MODE=live` after API access |
-| Uber Direct adapter | ⏳ | `providers/uber.provider.js` is built from Uber's public docs; to confirm with sandbox access |
+| Uber Direct adapter | ⏳ | `providers/uber.provider.js` follows Uber's published docs (quote → booking with `quote_id`, addresses, statuses, signed webhooks); to test with the sandbox keys and the webhook signing key |
 | Uber onboarding questions (spec §1.6) | ⏳ | Business task |
 
 ### §2 Google Business Profile / Google Maps: **new in this spec**
@@ -73,7 +73,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Earning rules, return window, expiry, no coins for cancelled orders, refund reversal, no duplicates | ✅ | `reward_settings`, ledger triggers, jobs |
 | Coin redemption at checkout (single and multi-shop), limits, merchant opt-out, funding split | ✅ | `0052_coin_redemption.sql` |
 | Product/category exclusions for redemption | ✅ | `0058`: shops mark a category or product "No CPSE coins" |
-| Hubble catalogue, issuance, reconciliation, voucher wallet | ⏳ | Works on the mock provider (`0053_vouchers.sql`); `hubble.provider.js` to be confirmed with partner access |
+| Hubble catalogue, issuance, reconciliation, voucher wallet | ⏳ | Works on the mock provider (`0053_vouchers.sql`); `hubble.provider.js` follows docs.myhubble.money/api — to test on Hubble staging (`HUBBLE_BASE_URL`) |
 | Paying cash for part of a voucher | ❌ | Vouchers are coins-only today; the spec's "customer pays the rest" needs a real payment gateway |
 | Platform coupons, stacking with coins, referrals | ✅ | `0055_platform_coupons_and_referrals.sql` |
 | Seasonal, category and festival campaigns with **budgets** | ✅ | Coin campaigns (`0060`): double/N× and bonus coins, dates, shop types, cities, minimum order, per-customer limit, coin budget. Coupon campaigns (`0061`, `feature/discount-campaigns`): coupons under one rupee budget, checked under a lock as each use is recorded; cancelled orders give it back |

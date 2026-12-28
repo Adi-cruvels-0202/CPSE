@@ -162,3 +162,7 @@
 
 /* Brand vouchers tab: title with its action on the right */
 .rewards-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3, 12px); flex-wrap: wrap; }
+
+/* Admin → Finance: the four smaller sections side by side on wide screens, stacked on phones. */
+.admin-finance-grid { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+@media (min-width: 1024px) { .admin-finance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }

@@ -89,7 +89,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Role-based access | ✅ | `0051_admin_roles.sql`, `requirePermission` |
 | Merchant isolation, audit log, rate limiting, webhook signatures, idempotency | ✅ | Existing patterns used by the new modules |
 | OAuth token protection | ❌ | Needed for Google (§3.3 below) |
-| **Financial reconciliation module** (spec §4.3) | ❌ | Data exists (`reward_funding_records`, `rider_earnings`, `rider_payouts`, `voucher_orders`), but there's no admin screen bringing it together |
+| **Financial reconciliation module** (spec §4.3) | ✅ | Admin → Finance (`feature/finance-reconciliation`, no migration): who funded discounts, discount funding by shop with CSV, vouchers, rider pay vs payouts, delivery fees vs costs, online vs cash vs khata and refunds. Read-only and not a settlement statement; recording settlements with shops and the voucher provider's cost are not built |
 | Monitoring and error reporting | ⚠️ | Logs and `job_runs` only; no alerts |
 | Merchant app: delivery preferences | ✅ | Store setup → Pickup & delivery: ask each time, always request CPSE delivery (asked for when preparing starts), or the shop delivers (`0068`). Each order can still go either way |
 
@@ -186,7 +186,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Coin share when a packed order shrinks~~ | §3.5 | **Built** (`0062`, `feature/coin-share-refund`): each line keeps its coin share; a line packed in part, not at all or substituted gives its share back as coins, off the order's discount | — |
 | ~~Rider incentives and peak-hour pay; configurable max active deliveries~~ | §1.4 | **Built** (`0059`, `feature/rider-incentives`). The weekly payout cycle is built (`0068`); automatic transfers wait on a payout provider | — |
 | ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
-| Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |
+| ~~Financial reconciliation screen~~ | §4.3 | **Built** (`feature/finance-reconciliation`): Admin → Finance, read-only. Open: recording settlements with shops (and collecting shop-funded campaign value), and storing the voucher provider's cost | — |
 | Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
 | ~~Monitoring alerts~~ | §4.4 | **Built** (`0065`, `feature/monitoring-alerts`) | — |
 

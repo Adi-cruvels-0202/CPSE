@@ -37,7 +37,7 @@ const report: FinanceReport = {
   },
 };
 
-vi.mock("./adminApi", () => ({
+vi.mock("@/admin/adminApi", () => ({
   adminApi: { finance: vi.fn(async () => ({ finance: report })), exportFinanceShops: vi.fn() },
 }));
 

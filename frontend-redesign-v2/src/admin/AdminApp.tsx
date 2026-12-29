@@ -10,6 +10,7 @@ import {
   type RewardEntry, type RewardSettings, type VoucherBrand,
 } from './adminApi';
 import { DeliveryPage, RidersPage } from './AdminDelivery';
+import { CityRules } from './AdminCityRules';
 import { PlatformCoupons, Referrals } from './AdminPromotions';
 import { GooglePage } from './AdminGoogle';
 import { AlertBanner, AlertsPage } from './AdminAlerts';
@@ -902,12 +903,12 @@ function RidersRoute() {
 
 function RewardsPage() {
   const can = useCan();
-  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers' | 'coupons' | 'campaigns' | 'referrals'>('rules');
+  const [tab, setTab] = useState<'rules' | 'cities' | 'wallets' | 'vouchers' | 'coupons' | 'campaigns' | 'referrals'>('rules');
   return (
     <div>
       <PageHeader title="Rewards" subtitle="CPSE coins: one wallet per customer, across every shop. Shops' own points are separate." />
-      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'campaigns', label: 'Coin campaigns' }, { value: 'referrals', label: 'Referrals' }]} />
-      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : tab === 'campaigns' ? (
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'cities', label: 'Rules by city' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'campaigns', label: 'Coin campaigns' }, { value: 'referrals', label: 'Referrals' }]} />
+      {tab === 'rules' ? <RewardRules /> : tab === 'cities' ? <CityRules canConfigure={can('rewards.configure')} /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : tab === 'campaigns' ? (
         <CoinCampaigns
           queryKey={['admin-coin-campaigns']}
           load={() => adminApi.coinCampaigns()}

@@ -177,6 +177,13 @@ export interface RewardSettings {
   vouchersEnabled: boolean; maxVouchersPerDay: number | null;
   referralEnabled: boolean; referrerBonus: number; refereeBonus: number; referralMinOrderPaise: number; maxReferralsPerCustomer: number | null;
 }
+/** Coin rules for one city (migration 0063); null = the platform setting. */
+export interface CityRuleFields {
+  earningEnabled: boolean | null; earnCoinsPer100: number | null; minOrderPaiseToEarn: number | null; maxCoinsPerOrder: number | null;
+  redemptionEnabled: boolean | null; maxRedeemPercent: number | null; minOrderPaiseToRedeem: number | null;
+  maxRedeemCoinsPerOrder: number | null; maxRedeemPaisePerOrder: number | null;
+}
+export interface CityRule extends CityRuleFields { city: string; shops: number; updatedAt: string }
 export interface PlatformCoupon {
   id: string; code: string; title: string; description: string | null; discountType: 'percent' | 'flat' | 'free_delivery';
   percentOff: number | null; amountOffPaise: number | null; maxDiscountPaise: number | null; minOrderPaise: number;
@@ -329,6 +336,10 @@ export const adminApi = {
   reply: (id: string, body: string, resolve = false) => post<{ conversation: Conversation }>(`/admin/support/${id}/messages`, { body, resolve }),
   rewardSettings: () => get<{ settings: RewardSettings }>("/admin/rewards/settings"),
   saveRewardSettings: (body: Partial<Omit<RewardSettings, "updatedAt">>) => put<{ settings: RewardSettings }>("/admin/rewards/settings", body),
+  cityRules: () => get<{ rules: CityRule[]; cities: { city: string; shops: number }[] }>("/admin/rewards/city-rules"),
+  saveCityRule: (city: string, body: Partial<CityRuleFields>) =>
+    put<{ rule: CityRule }>("/admin/rewards/city-rules", { city, ...body }),
+  removeCityRule: (city: string) => del<{ removed: true }>(`/admin/rewards/city-rules?city=${encodeURIComponent(city)}`),
   coinCampaigns: () => get<{ campaigns: CoinCampaign[]; ready: boolean }>("/admin/rewards/campaigns"),
   createCoinCampaign: (body: Record<string, unknown>) => post<{ campaign: CoinCampaign }>("/admin/rewards/campaigns", body),
   updateCoinCampaign: (id: string, body: Record<string, unknown>) => patch<{ campaign: CoinCampaign }>(`/admin/rewards/campaigns/${id}`, body),

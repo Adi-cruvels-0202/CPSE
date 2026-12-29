@@ -117,6 +117,40 @@ adminRewardsRouter.put(
   respond(async (req) => ({ settings: await rewards.updateSettings(req.admin, req.body) })),
 );
 
+// Coin rules per city (migration 0063): a null value keeps the platform setting.
+// The city is free text, so it travels in the body or query, never the path.
+const cityName = z.string().trim().min(1).max(100);
+adminRewardsRouter.get('/city-rules', ...admin, may('rewards.view'), respond(async () => rewards.listCityRules()));
+adminRewardsRouter.put(
+  '/city-rules', writeLimiter, ...admin, may('rewards.configure'),
+  validate({
+    body: z
+      .object({
+        city: cityName,
+        earningEnabled: z.boolean().nullable().optional(),
+        earnCoinsPer100: z.number().int().min(0).max(1000).nullable().optional(),
+        minOrderPaiseToEarn: z.number().int().min(0).max(100_000_000).nullable().optional(),
+        maxCoinsPerOrder: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        redemptionEnabled: z.boolean().nullable().optional(),
+        maxRedeemPercent: z.number().int().min(0).max(100).nullable().optional(),
+        minOrderPaiseToRedeem: z.number().int().min(0).max(100_000_000).nullable().optional(),
+        maxRedeemCoinsPerOrder: z.number().int().min(1).max(1_000_000).nullable().optional(),
+        maxRedeemPaisePerOrder: z.number().int().min(1).max(100_000_000).nullable().optional(),
+      })
+      .strict()
+      .refine((v) => Object.keys(v).length > 1, { message: 'Send at least one setting.' }),
+  }),
+  respond(async (req) => {
+    const { city, ...rule } = req.body;
+    return rewards.saveCityRule(req.admin, city, rule);
+  }),
+);
+adminRewardsRouter.delete(
+  '/city-rules', writeLimiter, ...admin, may('rewards.configure'),
+  validate({ query: z.object({ city: cityName }).strict() }),
+  respond(async (req) => rewards.deleteCityRule(req.admin, req.query.city)),
+);
+
 adminRewardsRouter.get(
   '/campaigns', ...admin, may('rewards.view'),
   validate({ query: z.object({ scope: z.enum(['cpse', 'shops', 'all']).default('all'), state: z.enum(['running', 'upcoming', 'paused', 'awaiting_approval', 'ended', 'all']).default('all') }).strict() }),

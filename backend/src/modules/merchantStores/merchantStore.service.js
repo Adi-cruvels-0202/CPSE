@@ -307,6 +307,9 @@ export async function deleteStore(store, { confirmName }) {
   if (error?.message?.includes('ORDERS_IN_PROGRESS')) {
     throw conflict('This store still has orders in progress. Complete or cancel them first.');
   }
+  if (error?.message?.includes('PAYOUT_HISTORY')) {
+    throw conflict('CPSE has paid this store for online orders, so its records must be kept. You can unpublish it instead.');
+  }
   if (error?.message?.includes('STORE_NOT_FOUND')) throw notFound('Store');
   if (error) throw internal('Could not delete the store.');
 

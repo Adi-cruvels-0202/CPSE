@@ -19,6 +19,7 @@ import { adminVouchersRouter } from '../vouchers/voucher.routes.js';
 import { adminDeliveryRouter, adminRidersRouter } from '../delivery/delivery.routes.js';
 import { adminCouponsRouter, adminReferralsRouter } from '../promotions/promotions.routes.js';
 import { adminGoogleRouter } from '../google/google.routes.js';
+import { adminPayoutsRouter } from '../payouts/payout.routes.js';
 import { adminAlertsRouter } from '../alerts/alerts.routes.js';
 
 /**
@@ -290,3 +291,4 @@ adminRouter.use('/coupons', adminCouponsRouter);
 adminRouter.use('/referrals', adminReferralsRouter);
 adminRouter.use('/google', adminGoogleRouter);
 adminRouter.use('/alerts', adminAlertsRouter);
+adminRouter.use('/payouts', adminPayoutsRouter);

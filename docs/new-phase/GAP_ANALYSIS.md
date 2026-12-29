@@ -206,7 +206,7 @@ Estimates assume one developer who knows the codebase, including tests and V2 sc
 | Uber Direct approval and city availability | Uber live mode | ⏳ Business |
 | Hubble partner credentials and pricing | Hubble live mode | ⏳ Business |
 | Google: Cloud project, Business Profile API access, multi-merchant eligibility | Google Phase 2 | ⏳ Business + tech |
-| Payout provider (e.g. RazorpayX) | Automated rider payouts | Optional |
+| Payout provider (RazorpayX) | Paying shops their online-order money; automated rider payouts later | Shop payouts are written (`payouts/`, `0070`, Admin → Payouts and the shop's Payouts page) but **not tested against RazorpayX**: it needs the RazorpayX account number. The default `mock` moves no money, and payouts start switched off. Open: commission rate, tax on commission, and shops' share of coins and CPSE coupons on cash orders |
 | Rider operations: insurance, safety, pay rates, pilot zones | Own-fleet launch | Operations |
 
 ---

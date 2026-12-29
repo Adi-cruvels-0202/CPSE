@@ -117,7 +117,12 @@ export async function initiate({ order, payment }) {
   };
 }
 
-const rawOf = (payment) => ({ provider: NAME, paymentId: payment.id, method: payment.method ?? null, status: payment.status });
+/**
+ * `live`: real money or test money, which decides whether a shop is later paid
+ * for it (migration 0070). Known only when Razorpay answered OUR key.
+ */
+const isLive = () => keys().id.startsWith('rzp_live_');
+const rawOf = (payment, live = isLive()) => ({ provider: NAME, live, paymentId: payment.id, method: payment.method ?? null, status: payment.status });
 const paymentsOf = async (providerRef) => (await get(`/orders/${encodeURIComponent(providerRef)}/payments`)).items ?? [];
 const matches = (item, payment) => item.amount === payment.amount_paise && item.currency === payment.currency;
 
@@ -161,6 +166,13 @@ export async function verify({ order, payment, input = {} }) {
     return { ...waiting, status: 'failed', failureReason: (last.error_description ?? 'The payment did not go through.').slice(0, 300), raw: rawOf(last) };
   }
   return waiting;
+}
+
+/** Was a recorded payment real (true) or test (false) money? Null when the key we have now does not know it. */
+export async function modeOf(payment) {
+  if (!payment.provider_ref || !payment.raw_payload?.paymentId) return null;
+  const answer = await request('GET', `/payments/${encodeURIComponent(payment.raw_payload.paymentId)}`);
+  return answer.ok && answer.json.order_id === payment.provider_ref ? isLive() : null;
 }
 
 // ── Refunds ─────────────────────────────────────────────────────────────────
@@ -237,7 +249,8 @@ export function handleWebhook({ rawBody, signature, eventId }) {
       ...base, kind: 'payment', providerRef: payment.order_id, status,
       amountPaise: payment.currency === 'INR' ? payment.amount : -1,
       failureReason: status === 'failed' ? (payment.error_description ?? 'The payment did not go through.').slice(0, 300) : null,
-      raw: rawOf(payment),
+      // The test and live webhooks may share a secret, so an event cannot say which it is.
+      raw: rawOf(payment, null),
     };
   }
   if (REFUND_EVENTS[body.event] && refunded?.id) {

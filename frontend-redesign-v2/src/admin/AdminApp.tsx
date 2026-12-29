@@ -12,6 +12,7 @@ import {
 import { DeliveryPage, RidersPage } from './AdminDelivery';
 import { PlatformCoupons, Referrals } from './AdminPromotions';
 import { GooglePage } from './AdminGoogle';
+import { PayoutsAdminPage } from './AdminPayouts';
 import { AlertBanner, AlertsPage } from './AdminAlerts';
 import { useAlertSummary } from './useAlertSummary';
 import { ApiError, errorMessage } from '@/merchant/api/client';
@@ -42,7 +43,7 @@ const useCan = () => {
 };
 const PAGE_PERMISSION: Record<string, string> = {
   '/admin/overview': 'overview.view', '/admin/verifications': 'stores.review', '/admin/stores': 'stores.view', '/admin/accounts': 'accounts.view',
-  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/google': 'google.view', '/admin/alerts': 'alerts.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
+  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/payouts': 'payouts.manage', '/admin/google': 'google.view', '/admin/alerts': 'alerts.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
 };
 const allowed = (admin: AdminMe) => (item: { to: string }) => !admin.permissions || admin.permissions.includes(PAGE_PERMISSION[item.to] ?? '');
 
@@ -64,6 +65,7 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/rewards', label: 'Rewards', icon: <IconTag size={18} /> },
   { to: '/admin/delivery', label: 'Delivery', icon: <IconStore size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <IconUser size={18} /> },
+  { to: '/admin/payouts', label: 'Payouts', icon: <Coins size={18} /> },
   { to: '/admin/google', label: 'Google Maps', icon: <MapPin size={18} /> },
   { to: '/admin/alerts', label: 'Alerts', icon: <TriangleAlert size={18} /> },
   { to: '/admin/admins', label: 'Admins', icon: <IconUser size={18} /> },
@@ -82,6 +84,7 @@ const MORE_NAV = [
   { to: '/admin/rewards', label: 'Rewards', icon: <Coins size={18} /> },
   { to: '/admin/delivery', label: 'Delivery', icon: <Store size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <UserRound size={18} /> },
+  { to: '/admin/payouts', label: 'Payouts', icon: <Coins size={18} /> },
   { to: '/admin/google', label: 'Google Maps', icon: <MapPin size={18} /> },
   { to: '/admin/alerts', label: 'Alerts', icon: <TriangleAlert size={18} /> },
   { to: '/admin/admins', label: 'Admins', icon: <UserRound size={18} /> },
@@ -203,6 +206,7 @@ export default function AdminApp() {
               <Route path="rewards" element={<Gate permission="rewards.view"><RewardsPage /></Gate>} />
               <Route path="delivery" element={<Gate permission="delivery.view"><DeliveryRoute /></Gate>} />
               <Route path="riders" element={<Gate permission="delivery.view"><RidersRoute /></Gate>} />
+              <Route path="payouts" element={<Gate permission="payouts.manage"><PayoutsAdminPage /></Gate>} />
               <Route path="google" element={<Gate permission="google.view"><GoogleRoute /></Gate>} />
               <Route path="alerts" element={<Gate permission="alerts.view"><AlertsRoute /></Gate>} />
               <Route path="admins" element={<Gate permission="admins.manage"><AdminsPage /></Gate>} />
@@ -333,6 +337,8 @@ const ACTION_LABELS: Record<string, string> = {
   store_approved: 'Approved store', store_rejected: 'Sent store back', store_verification_revoked: 'Revoked verification',
   store_unpublished: 'Took store off CPSE', account_suspended: 'Suspended account', account_reinstated: 'Reinstated account',
   system_alert_acknowledged: 'Is looking at an alert', system_alert_closed: 'Closed an alert',
+  payout_settings_changed: 'Changed payout rules', payout_terms_changed: 'Changed payout terms', payout_account_approved: 'Approved payout account',
+  payout_account_rejected: 'Refused payout account', merchant_payout_started: 'Paid a shop', merchant_payable_adjusted: 'Corrected a shop balance', merchant_payout_reviewed: 'Checked a payout', payable_hold_settled: 'Settled a held order',
   admin_added: 'Made admin', admin_removed: 'Removed admin',
 };
 

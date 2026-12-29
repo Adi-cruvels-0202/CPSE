@@ -81,7 +81,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
 | Coin rules per region | ✅ | `0063` (`feature/coin-rules-by-city`): a city (the shop's city) can override base earning and checkout spending limits; Admin → Rewards → Rules by city. Coin value, expiry, bonuses and vouchers stay platform-wide |
 | Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
-| Reward analytics, voucher revenue and cost monitoring | ⚠️ | Liability summary exists; no analytics or margin views |
+| Reward analytics, voucher revenue and cost monitoring | ✅ | `0067` (`feature/reward-analytics`): Admin → Rewards → Analytics for any India date range up to 92 days: coins earned, bonus, campaign, used at shops and for vouchers, expired, refunded; coupon use; by city, shop type and day; every coin and coupon campaign with its budget used and left. Totals only, no customer details. Voucher cost vs value is in Admin → Finance (A1) |
 
 ### §4 Shared platform
 

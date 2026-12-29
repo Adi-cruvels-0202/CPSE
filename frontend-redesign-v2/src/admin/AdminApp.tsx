@@ -25,6 +25,7 @@ import { EmptyState, ErrorState, Modal, PageHeader, Pagination, Spinner, SubTabs
 import { IconCheck, IconClipboard, IconDashboard, IconHistory, IconLogOut, IconSearch, IconStore, IconTag, IconUser } from '@/merchant/components/icons/Icons';
 import { formatPaise } from '@/merchant/lib/money';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { RewardAnalyticsView } from './AdminRewardAnalytics';
 
 /**
  * The CPSE admin portal in the V2 design, at /v2/admin — the same screens
@@ -907,11 +908,11 @@ function RidersRoute() {
 
 function RewardsPage() {
   const can = useCan();
-  const [tab, setTab] = useState<'rules' | 'cities' | 'wallets' | 'vouchers' | 'coupons' | 'campaigns' | 'referrals'>('rules');
+  const [tab, setTab] = useState<'rules' | 'cities' | 'wallets' | 'vouchers' | 'coupons' | 'campaigns' | 'referrals' | 'analytics'>('rules');
   return (
     <div>
       <PageHeader title="Rewards" subtitle="CPSE coins: one wallet per customer, across every shop. Shops' own points are separate." />
-      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'cities', label: 'Rules by city' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'campaigns', label: 'Coin campaigns' }, { value: 'referrals', label: 'Referrals' }]} />
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'cities', label: 'Rules by city' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'campaigns', label: 'Coin campaigns' }, { value: 'referrals', label: 'Referrals' }, { value: 'analytics', label: 'Analytics' }]} />
       {tab === 'rules' ? <RewardRules /> : tab === 'cities' ? <CityRules canConfigure={can('rewards.configure')} /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : tab === 'campaigns' ? (
         <CoinCampaigns
           queryKey={['admin-coin-campaigns']}
@@ -924,7 +925,7 @@ function RewardsPage() {
           shopTypes={SHOP_TYPE_LABELS}
           intro="CPSE campaigns give extra coins at every shop, or the kinds and cities you choose; CPSE pays. Shops' own campaigns are listed too: they give nothing until you approve them (the shop owes CPSE for the coins, and that is not collected automatically yet), and you can switch them off."
         />
-      ) : <Referrals can={can} />}
+      ) : tab === 'analytics' ? <RewardAnalyticsView shopTypes={SHOP_TYPE_LABELS} /> : <Referrals can={can} />}
     </div>
   );
 }

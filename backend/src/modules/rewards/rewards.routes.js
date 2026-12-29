@@ -8,6 +8,7 @@ import { respond, respondPage, pageQuery, uuid, ownStore, storeIdParams } from '
 import { SHOP_CATEGORIES } from '../merchantStores/merchantStore.schemas.js';
 import * as rewards from './rewards.service.js';
 import * as campaigns from './campaigns.service.js';
+import { analytics } from './analytics.service.js';
 
 /**
  * Platform rewards (migration 0050).
@@ -149,6 +150,14 @@ adminRewardsRouter.delete(
   '/city-rules', writeLimiter, ...admin, may('rewards.configure'),
   validate({ query: z.object({ city: cityName }).strict() }),
   respond(async (req) => rewards.deleteCityRule(req.admin, req.query.city)),
+);
+
+// Reward analytics (migration 0067): India dates, at most 92 days.
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.');
+adminRewardsRouter.get(
+  '/analytics', ...admin, may('rewards.view'),
+  validate({ query: z.object({ from: isoDate, to: isoDate }).strict() }),
+  respond(async (req) => analytics(req.query)),
 );
 
 adminRewardsRouter.get(

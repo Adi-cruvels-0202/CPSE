@@ -8,6 +8,7 @@ import { respond, respondPage, pageQuery, uuid, ownStore, storeIdParams } from '
 import { SHOP_CATEGORIES } from '../merchantStores/merchantStore.schemas.js';
 import * as rewards from './rewards.service.js';
 import * as campaigns from './campaigns.service.js';
+import { analytics } from './analytics.service.js';
 
 /**
  * Platform rewards (migration 0050).
@@ -115,6 +116,14 @@ adminRewardsRouter.put(
       .refine((v) => Object.keys(v).length > 0, { message: 'Send at least one setting.' }),
   }),
   respond(async (req) => ({ settings: await rewards.updateSettings(req.admin, req.body) })),
+);
+
+// Reward analytics (migration 0067): India dates, at most 92 days.
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD.');
+adminRewardsRouter.get(
+  '/analytics', ...admin, may('rewards.view'),
+  validate({ query: z.object({ from: isoDate, to: isoDate }).strict() }),
+  respond(async (req) => analytics(req.query)),
 );
 
 adminRewardsRouter.get(

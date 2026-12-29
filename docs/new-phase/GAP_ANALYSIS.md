@@ -80,7 +80,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Double-coins and region-specific campaigns; merchant-sponsored campaigns | ✅ | `0060`: CPSE campaigns by shop type and city; shops run their own, paid by the shop, after CPSE approves each one (value recorded per grant; collecting it from shops is not built yet) |
 | Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
 | Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
-| Reward analytics, voucher revenue and cost monitoring | ⚠️ | Liability summary exists; no analytics or margin views |
+| Reward analytics, voucher revenue and cost monitoring | ✅ | `0067` (`feature/reward-analytics`): Admin → Rewards → Analytics for any India date range up to 92 days: coins earned, bonus, campaign, used at shops and for vouchers, expired, refunded; coupon use; by city, shop type and day; every coin and coupon campaign with its budget used and left. Totals only, no customer details. Voucher cost vs value is in Admin → Finance (A1) |
 
 ### §4 Shared platform
 
@@ -187,7 +187,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Rider incentives and peak-hour pay; configurable max active deliveries~~ | §1.4 | **Built** (`0059`, `feature/rider-incentives`). The weekly payout cycle is built (`0068`); automatic transfers wait on a payout provider | — |
 | ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
 | Financial reconciliation screen | §4.3 | Admin → Finance: coin funding by shop, voucher cost vs value, rider earnings vs payouts, delivery fee vs cost | 3–4 days |
-| Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
+| ~~Reward analytics~~ | Phase 3 | **Built** (`0067`, `feature/reward-analytics`); coin rules per city on `feature/coin-rules-by-city` (`0063`) | — |
 | ~~Monitoring alerts~~ | §4.4 | **Built** (`0065`, `feature/monitoring-alerts`) | — |
 
 **Google Maps:** Phase 1 is about 4–5 days. Phase 2 is about 6–8 days after Google approval. Phase 3 is about 5–7 days, depending on permissions.

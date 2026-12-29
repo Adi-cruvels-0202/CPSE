@@ -333,6 +333,8 @@ export const adminApi = {
   createCoinCampaign: (body: Record<string, unknown>) => post<{ campaign: CoinCampaign }>("/admin/rewards/campaigns", body),
   updateCoinCampaign: (id: string, body: Record<string, unknown>) => patch<{ campaign: CoinCampaign }>(`/admin/rewards/campaigns/${id}`, body),
   rewardSummary: () => get<{ summary: RewardSummary }>("/admin/rewards/summary"),
+  rewardAnalytics: (from: string, to: string) =>
+    get<RewardAnalytics>(`/admin/rewards/analytics?from=${from}&to=${to}`),
   rewardWallets: (params: { search?: string; page?: number }) => send<{ wallets: { customer: RewardPerson; wallet: RewardWallet }[] }>({ method: "get", url: "/admin/rewards/wallets", params }),
   rewardWallet: (customerId: string, page = 1) => send<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>({ method: "get", url: `/admin/rewards/wallets/${customerId}`, params: { page } }),
   adjustCoins: (customerId: string, body: { coins: number; reason: string; idempotencyKey: string }) =>
@@ -416,3 +418,94 @@ export const adminApi = {
   changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),
   removeAdmin: (adminId: string, reason: string) => del<Team>(`/admin/admins/${adminId}`, { reason }),
 };
+
+/** `GET /admin/rewards/analytics` (migration 0067). Coins are counts; money is paise. */
+export interface RewardAnalyticsPlace {
+  key: string;
+  earned: number;
+  bonus: number;
+  campaign: number;
+  used: number;
+  reversed: number;
+  ordersEarning: number;
+  ordersWithCoins: number;
+  coinDiscountPaise: number;
+  couponUses: number;
+  couponDiscountPaise: number;
+  couponWaivedDeliveryPaise: number;
+}
+export interface RewardAnalytics {
+  from: string;
+  to: string;
+  coinValuePaise: number;
+  totals: {
+    earned: number;
+    bonus: number;
+    campaign: number;
+    usedAtShops: number;
+    returnedAtShops: number;
+    usedForVouchers: number;
+    returnedForVouchers: number;
+    reversed: number;
+    expired: number;
+    adjustedIn: number;
+    adjustedOut: number;
+    ordersEarning: number;
+    ordersWithCoins: number;
+    coinDiscountPaise: number;
+    coinDiscountPlatformPaise: number;
+    coinDiscountMerchantPaise: number;
+    voucherValuePaise: number;
+    couponUses: number;
+    couponUsesReversed: number;
+    couponDiscountPaise: number;
+    couponWaivedDeliveryPaise: number;
+  };
+  byCity: RewardAnalyticsPlace[];
+  byShopType: RewardAnalyticsPlace[];
+  byDay: { day: string; given: number; used: number; expired: number }[];
+  coinCampaigns: {
+    id: string;
+    name: string;
+    kind: "multiplier" | "bonus";
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    startsAt: string;
+    endsAt: string;
+    isActive: boolean;
+    approved: boolean;
+    givenCoins: number;
+    givenValuePaise: number;
+    takenBackCoins: number;
+    customers: number;
+    orders: number;
+    budgetCoins: number;
+    spentCoins: number;
+    leftCoins: number;
+  }[];
+  couponCampaigns: {
+    id: string;
+    name: string;
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    startsAt: string;
+    endsAt: string;
+    isActive: boolean;
+    uses: number;
+    givenPaise: number;
+    budgetPaise: number;
+    spentPaise: number;
+    leftPaise: number;
+  }[];
+  coupons: {
+    id: string;
+    code: string;
+    title: string;
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    uses: number;
+    reversedUses: number;
+    discountPaise: number;
+    waivedDeliveryPaise: number;
+  }[];
+}

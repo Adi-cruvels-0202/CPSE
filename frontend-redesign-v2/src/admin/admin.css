@@ -162,3 +162,7 @@
 
 /* Brand vouchers tab: title with its action on the right */
 .rewards-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3, 12px); flex-wrap: wrap; }
+
+/* Reward analytics: a campaign's budget used, as a thin bar. */
+.budget-bar { height: 6px; border-radius: 999px; background: var(--muted); overflow: hidden; margin-bottom: 4px; min-width: 120px; }
+.budget-bar > span { display: block; height: 100%; background: var(--primary); }

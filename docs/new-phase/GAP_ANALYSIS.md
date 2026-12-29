@@ -79,6 +79,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Seasonal, category and festival campaigns with **budgets** | ✅ | Coin campaigns (`0060`): double/N× and bonus coins, dates, shop types, cities, minimum order, per-customer limit, coin budget. Coupon campaigns (`0061`, `feature/discount-campaigns`): coupons under one rupee budget, checked under a lock as each use is recorded; cancelled orders give it back |
 | Double-coins and region-specific campaigns; merchant-sponsored campaigns | ✅ | `0060`: CPSE campaigns by shop type and city; shops run their own, paid by the shop, after CPSE approves each one (value recorded per grant; collecting it from shops is not built yet) |
 | Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
+| Coin rules per region | ✅ | `0063` (`feature/coin-rules-by-city`): a city (the shop's city) can override base earning and checkout spending limits; Admin → Rewards → Rules by city. Coin value, expiry, bonuses and vouchers stay platform-wide |
 | Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
 | Reward analytics, voucher revenue and cost monitoring | ⚠️ | Liability summary exists; no analytics or margin views |
 
@@ -187,7 +188,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Rider incentives and peak-hour pay; configurable max active deliveries~~ | §1.4 | **Built** (`0059`, `feature/rider-incentives`). The weekly payout cycle is built (`0068`); automatic transfers wait on a payout provider | — |
 | ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
 | ~~Financial reconciliation screen~~ | §4.3 | **Built** (`feature/finance-reconciliation`): Admin → Finance, read-only. Open: recording settlements with shops (and collecting shop-funded campaign value), and storing the voucher provider's cost | — |
-| Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
+| ~~Reward analytics and regional config~~ | Phase 3 | **Built**: reward analytics (`0067`, `feature/reward-analytics`) and coin rules per city (`0063`, `feature/coin-rules-by-city`) | — |
 | ~~Monitoring alerts~~ | §4.4 | **Built** (`0065`, `feature/monitoring-alerts`) | — |
 
 **Google Maps:** Phase 1 is about 4–5 days. Phase 2 is about 6–8 days after Google approval. Phase 3 is about 5–7 days, depending on permissions.

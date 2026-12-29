@@ -47,7 +47,7 @@ const istDate = (at) => new Date(new Date(at).getTime() + 330 * 60_000).toISOStr
 
 const realDate = (d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 
-function checkRange(from, to) {
+export function checkRange(from, to) {
   if (!realDate(from) || !realDate(to)) throw unprocessable('INVALID_RANGE', 'That is not a real date.');
   if (to < from) throw unprocessable('INVALID_RANGE', 'The end date is before the start date.');
   const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 + 1;

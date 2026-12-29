@@ -240,6 +240,42 @@ export interface DeliveryReport {
   };
 }
 export type ReportQuery = { from: string; to: string; provider?: string; zoneId?: string };
+
+/** Admin → Finance (spec §4.3). Money in paise, each kind in its own field; read-only. */
+type Tally = { count: number; amountPaise: number };
+type VoucherTally = { count: number; faceValuePaise: number; coinValuePaise: number };
+type CoinTally = { grants: number; coins: number; coinsTakenBack: number; valuePaise: number };
+export interface FinanceShopRow {
+  storeId: string; storeName: string; orders: number; coinDiscountPaise: number; cpseCoinPaise: number; shopCoinPaise: number;
+  cpseCouponPaise: number; shopCampaignPaise: number; netDiscountFundingPaise: number;
+}
+export interface FinanceReport {
+  range: { from: string; to: string };
+  truncated: boolean;
+  discounts: {
+    coins: { orders: number; coins: number; discountPaise: number; cpsePaise: number; shopPaise: number; reversedOrders: number };
+    cpseCoupons: { uses: number; discountPaise: number; shopDeliveryWaivedPaise: number; cpseDeliveryWaivedPaise: number };
+    campaignCoins: { cpse: CoinTally; shops: CoinTally };
+    cpseFundedPaise: number;
+    shopFundedPaise: number;
+  };
+  shops: FinanceShopRow[];
+  vouchers: { issued: VoucherTally; issuing: VoucherTally; failed: VoucherTally; providerCostKnown: boolean };
+  riders: {
+    earnedPaise: number; byKind: Record<string, number>; paidOutPaise: number; payouts: number; unpaidNowPaise: number; ridersOwed: number;
+    ridersBelowZero: Tally;
+  };
+  delivery: { customerFeePaise: number; partnerCostPaise: number; partnerCostAtRiskPaise: number; riderPayPaise: number; riderAdjustmentsPaise: number; marginPaise: number };
+  payments: {
+    online: Tally & { byProvider: Record<string, Tally> };
+    cash: Tally;
+    khata: Tally;
+    refunded: Tally & { byMethod: Record<string, number> };
+    refundsFailed: Tally;
+    refundsOpenNow: Tally;
+  };
+}
+export type FinanceQuery = { from: string; to: string };
 export interface DeliveryProvider { code: string; name: string; isEnabled: boolean; priority: number; maxCostPaise: number | null; maxEtaMinutes: number | null }
 export interface DeliveryZone { id: string; name: string; city: string | null; centreLat: number; centreLng: number; radiusKm: number; isActive: boolean }
 export interface AdminDelivery {
@@ -374,6 +410,8 @@ export const adminApi = {
   createDeliveryZone: (body: Omit<DeliveryZone, 'id'>) => post<{ zone: DeliveryZone }>("/admin/delivery/zones", body),
   deliveryReport: (q: ReportQuery) => get<{ report: DeliveryReport }>("/admin/delivery/reports", q),
   exportDeliveryReport: (q: ReportQuery) => download("/admin/delivery/reports/export", q),
+  finance: (q: FinanceQuery) => get<{ finance: FinanceReport }>("/admin/finance/reconciliation", q),
+  exportFinanceShops: (q: FinanceQuery) => download("/admin/finance/reconciliation/shops.csv", q),
   riderIncentives: () => get<{ rules: RiderIncentive[]; available: boolean }>("/admin/delivery/incentives"),
   createRiderIncentive: (body: Record<string, unknown>) => post<{ rule: RiderIncentive }>("/admin/delivery/incentives", body),
   updateRiderIncentive: (ruleId: string, body: Record<string, unknown>) => patch<{ rule: RiderIncentive }>(`/admin/delivery/incentives/${ruleId}`, body),

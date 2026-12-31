@@ -70,6 +70,7 @@ export const PUBLIC_ROUTES = new Map([
   ['GET /stores/:slug/products/:productId/recommendations', 'bought-together, on the public product page'],
   ['GET /stores/:slug/products/:productId/alternatives', 'similar products, on the public product page'],
   ['POST /payments/webhook/razorpay', 'Razorpay authenticates with an HMAC signature'],
+  ['POST /payouts/webhook/razorpayx', 'RazorpayX authenticates with an HMAC signature'],
   ['POST /payments/webhook', 'the gateway authenticates with an HMAC signature'],
 ]);
 

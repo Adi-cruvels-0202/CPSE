@@ -280,7 +280,7 @@ describe('money and integrity constraints', () => {
         const match = /^\s*(\w+)\s+integer\b/i.exec(line);
         if (!match) continue;
         const column = match[1];
-        if (/price|amount|fee|total|subtotal|discount|tax|balance/i.test(column) && !column.endsWith('_paise')) {
+        if (/price|amount|fee|total|subtotal|discount|tax|balance/i.test(column) && !/_(paise|bps)$/.test(column)) { // _bps is a rate, not money
           offenders.push(`${table}.${column}`);
         }
       }

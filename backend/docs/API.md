@@ -1581,3 +1581,44 @@ not been applied yet, so nothing is recorded.
 | `GET /admin/alerts/summary` | Bearer, admin (`alerts.view`). `{ open, unseen, latest: { id, title } \| null, ready }`. `unseen`: open and not acknowledged. |
 | `POST /admin/alerts/:alertId/acknowledge` | Bearer, admin (`alerts.manage`). `{}` → `{ alert }`. It stays open until it recovers. Already closed: **409**. Logged. |
 | `POST /admin/alerts/:alertId/close` | Bearer, admin (`alerts.manage`). `{ reason }` → `{ alert }`. Starts the count again. Already closed: **409**. Logged. |
+
+### Shop payouts (migration 0070)
+
+Customers pay CPSE online; CPSE owes each shop its share of a completed order
+and sends it to the shop's account through a payout partner (`PAYOUT_PROVIDER`:
+`mock` moves no money, `razorpayx` is RazorpayX). A background job counts
+finished orders, sends each shop's money at midnight (India), and follows every transfer to its
+end. Payouts are **off** until an admin switches them on, and only orders
+completed after the first switch-on are counted. Cash and khata orders are not
+part of this.
+
+An order's share = goods paid for by the customer (tax included) + the discounts
+CPSE pays for + the delivery fee when the shop delivered − CPSE's commission − the tax on it.
+It is due at the first midnight after the order was completed, plus `holdDays`.
+Commission is on the goods before tax and delivery, after the shop's own
+discounts. All amounts are paise. `testMode: true` means pretend money: test and
+real balances never mix. `ready: false` (or **409 `NOT_READY`** on a change)
+means the migration has not been applied yet.
+
+Bank account numbers go to the payout partner and are never stored or returned.
+
+| | |
+|---|---|
+| `POST /payouts/webhook/razorpayx` | **public**, signature-authenticated: `X-Razorpay-Signature` = HMAC-SHA256 of the raw body with `RAZORPAYX_WEBHOOK_SECRET`. The event only names a payout; its state is then read from RazorpayX. **404** while the secret is not set. |
+| `GET /merchant/stores/:storeId/payouts/summary` | Bearer, merchant, own store. `{ ready, testMode, balance: { owedPaise, availablePaise, heldPaise, onTheWayPaise }, account, pendingAccount, rejectedAccount, terms: { isEnabled, holdDays, minPayoutPaise, commissionBps, commissionTaxBps, isPaused, pauseReason } }`. An account is `{ id, kind: bank\|upi, holderName, masked, ifsc, status, rejectReason, addedAt, decidedAt }` or null. |
+| `GET /merchant/stores/:storeId/payouts` | Bearer, merchant, own store. Paged (max 50), newest first. `{ payouts: [{ id, amountPaise, status: queued\|processing\|paid\|failed\|reversed, statusLabel, account: { kind, masked }, bankReference, failureReason, createdAt, paidAt }] }`. |
+| `GET /merchant/stores/:storeId/payouts/statement` | Bearer, merchant, own store. Paged (max 100), newest first. `{ lines: [{ id, kind: order_sale\|platform_discount\|delivery_fee\|commission\|commission_tax\|adjustment\|payout\|payout_returned, label, amountPaise, balanceAfterPaise, order: { id, orderNumber } \| null, payoutId, note, availableAt, at }] }`. |
+| `PUT /merchant/stores/:storeId/payouts/account` | Bearer, merchant, own store. `{ kind: 'bank', holderName, accountNumber, ifsc }` or `{ kind: 'upi', holderName, vpa }` → the summary. An admin approves it before it is used; the approved one stays in use until then. **422 `ACCOUNT_REFUSED`**, **503 `PAYOUT_PARTNER_UNAVAILABLE`**. |
+| `GET /admin/payouts/overview` | Bearer, admin (`payouts.manage`, as for all below). `{ ready, testMode, provider, settings: { isEnabled, startsAt, commissionBps, commissionTaxBps, holdDays, minPayoutPaise }, totals: { owedPaise, overpaidPaise, onTheWayPaise, paid30DaysPaise, commission30DaysPaise, commissionTax30DaysPaise, accountsWaiting, needsAttention, heldOrders } }`. |
+| `PUT /admin/payouts/settings` | `{ isEnabled, commissionBps (0–5000, 250 = 2.5%), commissionTaxBps (0–5000), holdDays (0–30), minPayoutPaise }` → the overview. Applies to orders counted from now on. Logged. |
+| `GET /admin/payouts` | `?status=`, paged (max 50). Every shop's payouts, with `store`, `source: system\|admin`, `attempts`, `partnerStatus`, `partnerReference`, `reviewNote`. |
+| `GET /admin/payouts/holds` | Paged (max 50), oldest first. Finished orders whose share could not be worked out; each is tried again every 6 hours. `{ holds: [{ order: { id, orderNumber, totalPaise }, store, why, tries, lastTriedAt, since }] }`. |
+| `POST /admin/payouts/holds/:orderId/settle` | `{ note }` → the overview. Dealt with by hand: never counted by the job again. What is owed for it is added as a correction. Logged. |
+| `GET /admin/payouts/shops` | `?filter=all\|attention\|approve\|due\|no_account\|paused&search=`, paged (max 50). `{ shops: [{ store, owedPaise, availablePaise, onTheWayPaise, account, accountWaiting, isPaused, commissionBps, lastPayout, needsAttention }] }`. |
+| `GET /admin/payouts/shops/:storeId` | One shop: balance, accounts, `verifiedNames`, `accountHistory`, `terms`, `payNowPaise`, last 10 `payouts`, last 30 `lines`. |
+| `PUT /admin/payouts/shops/:storeId/terms` | `{ commissionBps: number \| null, isPaused, reason }` → the shop. `null` uses the platform's commission. Logged. |
+| `POST /admin/payouts/shops/:storeId/pay` | `{ amountPaise }` → the shop. Pays now, or again after a failed payout. The amount must be the one on screen: **409 `AMOUNT_CHANGED`** otherwise, and nothing is sent. Logged. |
+| `POST /admin/payouts/shops/:storeId/adjustments` | `{ amountPaise (signed), note, key }` → the shop. A correction line; the same `key` again changes nothing. Logged. |
+| `POST /admin/payouts/accounts/:accountId/approve` | `{}` → the shop. Already decided or replaced: **409**. Logged. |
+| `POST /admin/payouts/accounts/:accountId/reject` | `{ reason }` → the shop. Logged; the shop is told why. |
+| `POST /admin/payouts/:payoutId/reviewed` | `{ wasPaid, note }` → the shop. For a payout the partner contradicted itself about. `wasPaid: true` marks it paid and takes the returned money off the balance again; `false` leaves it returned. Until then nothing more is paid to the shop. Logged. |

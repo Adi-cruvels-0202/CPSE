@@ -18,6 +18,7 @@ export const ALERT_AFTER = 3;
 const JOB_LABELS = {
   'expire-pending-orders': 'Expire unpaid orders',
   'reconcile-refunds': 'Check refunds',
+  'merchant-payouts': 'Pay shops',
   'expire-offers': 'End offers',
   'low-stock-alerts': 'Low stock alerts',
   'expiry-alerts': 'Expiry alerts',

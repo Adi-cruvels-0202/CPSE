@@ -19,6 +19,9 @@
  *       The server-to-server path. Must verify the signature itself and throw
  *       if it does not match.
  *
+ *   modeOf(payment)        -> true (real money) | false (test) | null (unknown)
+ *       Optional. Asked before a shop is paid for an order (migration 0070).
+ *
  *   methods()              -> [{ code, label, description, requiresOnlineFlow }]
  *       What the platform can offer (checklist 7.3).
  */

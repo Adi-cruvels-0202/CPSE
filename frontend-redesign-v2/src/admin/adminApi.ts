@@ -1,5 +1,13 @@
 import { API_BASE, ApiError, type Meta } from "@/merchant/api/client";
-import type { Conversation, Verification } from "@/merchant/api/ops";
+import type {
+  Conversation,
+  PayableLine,
+  PayoutAccount,
+  PayoutBalance,
+  PayoutStatus,
+  ShopPayout,
+  Verification,
+} from "@/merchant/api/ops";
 
 /**
  * The platform admin console (backend /admin). An admin is not a shop
@@ -10,6 +18,73 @@ import type { Conversation, Verification } from "@/merchant/api/ops";
  */
 
 const KEY = "cpse.admin.session";
+
+/** Shop payouts (migration 0070). */
+export interface PayoutSettings {
+  isEnabled: boolean;
+  startsAt: string | null;
+  commissionBps: number;
+  commissionTaxBps: number;
+  holdDays: number;
+  minPayoutPaise: number;
+}
+export interface PayoutOverview {
+  ready: true;
+  testMode: boolean;
+  provider: string;
+  settings: PayoutSettings;
+  totals: {
+    owedPaise: number;
+    overpaidPaise: number;
+    onTheWayPaise: number;
+    paid30DaysPaise: number;
+    commission30DaysPaise: number;
+    commissionTax30DaysPaise: number;
+    accountsWaiting: number;
+    needsAttention: number;
+    heldOrders: number;
+  };
+}
+export interface PayoutHold {
+  order: { id: string; orderNumber: string | null; totalPaise: number | null };
+  store: { id: string; name: string | null };
+  why: string;
+  tries: number;
+  since: string;
+}
+export interface PayoutShopRow {
+  store: { id: string; name: string; city: string | null };
+  owedPaise: number;
+  availablePaise: number;
+  onTheWayPaise: number;
+  account: string | null;
+  accountWaiting: boolean;
+  isPaused: boolean;
+  commissionBps: number | null;
+  lastPayout: { status: PayoutStatus; statusLabel: string; at: string } | null;
+  needsAttention: boolean;
+}
+export interface AdminPayoutShop {
+  store: { id: string; name: string; city: string | null };
+  testMode: boolean;
+  balance: PayoutBalance;
+  account: PayoutAccount | null;
+  pendingAccount: PayoutAccount | null;
+  verifiedNames: { legalName: string | null; ownerName: string | null };
+  terms: {
+    commissionBps: number | null;
+    platformCommissionBps: number;
+    isPaused: boolean;
+    pauseReason: string | null;
+  };
+  payNowPaise: number;
+  payouts: (ShopPayout & {
+    source: "system" | "admin";
+    partnerReference: string | null;
+    reviewNote: string | null;
+  })[];
+  lines: PayableLine[];
+}
 
 export interface AdminSession { accessToken: string; refreshToken: string }
 
@@ -428,6 +503,30 @@ export const adminApi = {
   riderDocumentUrl: (riderId: string, documentId: string) => get<{ url: string; expiresInSeconds: number }>(`/admin/riders/${riderId}/documents/${documentId}/url`),
   decideRider: (riderId: string, decision: 'approve' | 'reject' | 'suspend' | 'reinstate', reason?: string) =>
     post<AdminRiderDetail>(`/admin/riders/${riderId}/${decision}`, reason ? { reason } : {}),
+  payoutOverview: () => get<PayoutOverview | { ready: false }>("/admin/payouts/overview"),
+  savePayoutSettings: (body: Omit<PayoutSettings, "startsAt">) =>
+    put<PayoutOverview>("/admin/payouts/settings", body),
+  payoutShops: (params: { filter: string; search?: string; page: number }) =>
+    send<{ shops: PayoutShopRow[] }>({ method: "get", url: "/admin/payouts/shops", params }),
+  payoutShop: (storeId: string) => get<AdminPayoutShop>(`/admin/payouts/shops/${storeId}`),
+  savePayoutTerms: (
+    storeId: string,
+    body: { commissionBps: number | null; isPaused: boolean; reason: string },
+  ) => put<AdminPayoutShop>(`/admin/payouts/shops/${storeId}/terms`, body),
+  payShop: (storeId: string, amountPaise: number) =>
+    post<AdminPayoutShop>(`/admin/payouts/shops/${storeId}/pay`, { amountPaise }),
+  adjustPayable: (storeId: string, body: { amountPaise: number; note: string; key: string }) =>
+    post<AdminPayoutShop>(`/admin/payouts/shops/${storeId}/adjustments`, body),
+  approvePayoutAccount: (accountId: string) =>
+    post<AdminPayoutShop>(`/admin/payouts/accounts/${accountId}/approve`, {}),
+  rejectPayoutAccount: (accountId: string, reason: string) =>
+    post<AdminPayoutShop>(`/admin/payouts/accounts/${accountId}/reject`, { reason }),
+  reviewPayout: (payoutId: string, body: { wasPaid: boolean; note: string }) =>
+    post<AdminPayoutShop>(`/admin/payouts/${payoutId}/reviewed`, body),
+  payoutHolds: (page: number) =>
+    send<{ holds: PayoutHold[] }>({ method: "get", url: "/admin/payouts/holds", params: { page } }),
+  settlePayoutHold: (orderId: string, note: string) =>
+    post<PayoutOverview>(`/admin/payouts/holds/${orderId}/settle`, { note }),
   /** Weekly rider pay (migration 0068). `week` is any date in the week; none = the last finished one. */
   riderStatements: (params: { week?: string; page?: number }) =>
     send<{

@@ -308,6 +308,7 @@ const COIN_REASONS = {
   not_with_coupons: 'Coins cannot be combined with a coupon.',
   below_min_order: 'This order is too small to use coins on.',
   below_min_redeem: 'You need a few more coins to use them.',
+  online_only: 'Pay online to use them. Coins can’t be used with cash or khata.',
 };
 
 /**

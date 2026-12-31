@@ -292,7 +292,7 @@ product sold without options.
 
 | | |
 |---|---|
-| `POST /checkout/quote` | `{ storeId, fulfilmentMode, addressId?, customerNote? }` → `{ quote }`. Changes nothing. |
+| `POST /checkout/quote` | `{ storeId, fulfilmentMode, addressId?, customerNote?, paymentMethod? }` → `{ quote }`. Changes nothing. `paymentMethod` (`cash`, `online`, `khata`) only decides whether CPSE coins can be used. |
 
 The quote is the single gate every order passes through. It returns the full
 priced breakdown plus:
@@ -993,8 +993,11 @@ shop) take `redeemCoins`. Every quote carries `coins: { availableCoins,
 maxRedeemableCoins, coinValuePaise, coinsUsed, discountPaise, canUse, reason,
 excludedItemIds, eligibleValuePaise }`
 (`reason`: `programme_off`, `suspended`, `shop_not_participating`,
-`shop_type_excluded`, `not_with_coupons`, `below_min_order`, `items_excluded`,
-`no_coins`, `below_min_redeem`, `unavailable`). **Items that can't take coins
+`shop_type_excluded`, `online_only`, `not_with_coupons`, `below_min_order`, `items_excluded`,
+`no_coins`, `below_min_redeem`, `unavailable`). **Coins need
+online payment:** with `paymentMethod` `cash` or `khata` the reason is
+`online_only`, and asking for coins is refused with **422 `COINS_UNAVAILABLE`**.
+**Items that can't take coins
 (migration 0058):** a line whose product, or the product's category, has
 `coinsExcluded` is listed in `excludedItemIds`; `eligibleValuePaise` is what the
 other lines have left after any coupon and points, and `maxRedeemPercent` applies

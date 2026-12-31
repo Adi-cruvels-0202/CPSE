@@ -139,9 +139,9 @@ function CheckoutPage() {
   const needsAddress = mode === "delivery";
   const canQuote = Boolean(mode) && (!needsAddress || Boolean(addressId));
   const quote = useQuery({
-    queryKey: ["quote", storeId, mode, needsAddress ? addressId : null, couponCode, redeemCoins],
+    queryKey: ["quote", storeId, mode, needsAddress ? addressId : null, paymentMethod, couponCode, redeemCoins],
     queryFn: cpse<{ quote: any }>(() =>
-      endpoints.checkout.quote({ storeId, fulfilmentMode: mode, ...(needsAddress && addressId ? { addressId } : {}), ...(couponCode ? { couponCode } : {}), ...(redeemCoins > 0 ? { redeemCoins } : {}) }),
+      endpoints.checkout.quote({ storeId, fulfilmentMode: mode, paymentMethod, ...(needsAddress && addressId ? { addressId } : {}), ...(couponCode ? { couponCode } : {}), ...(redeemCoins > 0 ? { redeemCoins } : {}) }),
     ),
     enabled: canQuote,
     placeholderData: (prev) => prev,

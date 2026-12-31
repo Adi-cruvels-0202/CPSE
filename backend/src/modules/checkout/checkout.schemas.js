@@ -26,6 +26,8 @@ export const checkoutQuoteSchema = z
     // the customer gets a fulfilment-shaped message instead of a field error.
     addressId: z.string().uuid('Not a valid address.').nullish(),
     customerNote: z.string().trim().max(500).nullish(),
+    // How the customer means to pay, once chosen: coins need online payment.
+    paymentMethod: z.enum(['cash', 'online', 'khata']).nullish(),
     ...benefitFields,
   })
   .strict();

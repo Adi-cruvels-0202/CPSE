@@ -424,7 +424,7 @@ async function coinExcludedLineIds(storeId, lines) {
  * after its share of any coupon and shop points. Coins cap on the lines that
  * may take coins; `itemValuePaise` (all lines) is what the minimum order uses.
  */
-async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, itemValuePaise, lines, couponApplied = false, couponBlocksCoins = false, alreadyUsedCoins = 0 }) {
+async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, paymentMethod = null, itemValuePaise, lines, couponApplied = false, couponBlocksCoins = false, alreadyUsedCoins = 0 }) {
   // Without the lines nothing can be capped correctly: fail loudly (the caller's catch refuses coins).
   if (!Array.isArray(lines)) throw new Error('coinsForCheckout needs the cart lines');
   // The shop's city may have its own spending limits (migration 0063).
@@ -456,6 +456,9 @@ async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, i
   if (store.shop_category && settings.excludedShopCategories.includes(store.shop_category)) {
     return off('shop_type_excluded', `CPSE coins cannot be used at this kind of shop.`);
   }
+  // CPSE pays the shop back for coins through its payout, which cash and khata
+  // orders do not have. Null: not chosen yet.
+  if (paymentMethod && paymentMethod !== 'online') return off('online_only', 'CPSE coins can be used only when you pay online.');
   if (couponApplied && (!settings.coinsStackWithCoupons || couponBlocksCoins)) return off('not_with_coupons', 'CPSE coins cannot be combined with a coupon. Remove one of them.');
   if (itemValuePaise < settings.minOrderPaiseToRedeem) {
     return off('below_min_order', `CPSE coins can be used on orders of ₹${(settings.minOrderPaiseToRedeem / 100).toLocaleString('en-IN')} or more.`);

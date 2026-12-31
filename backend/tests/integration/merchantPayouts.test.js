@@ -83,7 +83,7 @@ afterEach(() => {
 const useRazorpayX = (mode = 'test') =>
   Object.assign(env, { PAYOUT_PROVIDER: 'razorpayx', RAZORPAYX_KEY_ID: `rzp_${mode}_abc`, RAZORPAYX_KEY_SECRET: 'x-key-secret', RAZORPAYX_ACCOUNT_NUMBER: ACCOUNT, RAZORPAYX_WEBHOOK_SECRET: HOOK_SECRET });
 
-const RULES = { isEnabled: true, commissionBps: 0, holdDays: 0, minPayoutPaise: 100 };
+const RULES = { isEnabled: true, commissionBps: 0, commissionTaxBps: 0, holdDays: 0, minPayoutPaise: 100 };
 const BANK = { kind: 'bank', holderName: 'Ramesh Sharma', accountNumber: NUMBER, ifsc: 'hdfc0000053' };
 
 async function setup({ rules = {}, account = true, delivery = true } = {}) {
@@ -93,6 +93,7 @@ async function setup({ rules = {}, account = true, delivery = true } = {}) {
   const dal = await flow.addSimpleProduct(shop, { pricePaise: 20000, stock: 1000 });
   const customer = await flow.newCustomer();
   expectStatus(await call('put', '/admin/payouts/settings', admin.auth, { ...RULES, ...rules }), 200);
+  await sql(`update merchant_payout_settings set starts_at = starts_at - interval '3 days'`); // so yesterday's orders count
   const ctx = { admin, shop, dal, customer, base: `/merchant/stores/${shop.store.id}/payouts`, adminBase: `/admin/payouts/shops/${shop.store.id}` };
   if (account) await approvedAccount(ctx);
   return ctx;
@@ -101,11 +102,13 @@ async function approvedAccount(ctx, body = BANK) {
   const { pendingAccount } = expectStatus(await call('put', `${ctx.base}/account`, ctx.shop.merchant, body), 200);
   return expectStatus(await call('post', `/admin/payouts/accounts/${pendingAccount.id}/approve`, ctx.admin.auth, {}), 200);
 }
-async function sold(ctx, { quantity = 1, order: extra = {}, complete = true } = {}) {
+/** An order completed yesterday, so due since last midnight; `today` leaves it waiting for the next one. */
+async function sold(ctx, { quantity = 1, order: extra = {}, complete = true, today = false } = {}) {
   await flow.addToCart(ctx.customer, ctx.shop.store.id, ctx.dal.product.id, ctx.dal.variant.id, quantity);
   const { order } = expectStatus(await flow.placeOrder(ctx.customer, { storeId: ctx.shop.store.id, paymentMethod: 'online', ...extra }), 201);
   if (order.paymentMethod !== 'cash') await flow.payOnline(ctx.customer, order.id);
   if (complete) await flow.fulfil(ctx.shop, order.id, extra.fulfilmentMode ?? 'pickup');
+  if (complete && !today) await sql(`update orders set completed_at = completed_at - interval '1 day' where id = $1`, [order.id]);
   return order;
 }
 const summary = async (ctx) => expectStatus(await call('get', `${ctx.base}/summary`, ctx.shop.merchant), 200);
@@ -118,6 +121,7 @@ async function expectAddsUp() {
   const rows = await sql(`select b.balance_paise::int as balance, coalesce((select sum(amount_paise) from merchant_payable_entries e where e.store_id = b.store_id and e.live = b.live), 0)::int as total from merchant_payable_balances b`);
   for (const row of rows) expect(row.balance).toBe(row.total);
 }
+const countOnly = async () => ({ data: (await sql('select accrue_merchant_payables(100) as counted'))[0].counted });
 const payNow = (ctx, amountPaise) => call('post', `${ctx.adminBase}/pay`, ctx.admin.auth, { amountPaise });
 
 describe('what a shop is owed', () => {
@@ -139,7 +143,7 @@ describe('what a shop is owed', () => {
     await runMerchantPayouts();
     expect((await summary(ctx)).balance.owedPaise).toBe(0);
     expectStatus(await call('put', '/admin/payouts/settings', ctx.admin.auth, RULES), 200);
-    await sold(ctx);
+    await sold(ctx, { today: true });
     expectStatus(await call('put', '/admin/payouts/settings', ctx.admin.auth, { ...RULES, isEnabled: false }), 200);
     expect(await runMerchantPayouts()).toMatchObject({ started: 0 });
     expect((await summary(ctx)).balance.owedPaise).toBe(20000);
@@ -236,6 +240,19 @@ describe('working out harder orders', () => {
     expect(await sql('select live, amount_paise from merchant_payable_entries')).toEqual([{ live: true, amount_paise: 20000 }]);
   });
 
+  it('an order held until Razorpay answers keeps the commission, tax and wait it was completed under', async () => {
+    const ctx = await setup({ account: false });
+    const order = await sold(ctx);
+    await sql(`update payments set provider = 'razorpay', provider_ref = 'order_1', raw_payload = '{"paymentId":"pay_1"}' where order_id = $1`, [order.id]);
+    Object.assign(env, { RAZORPAY_KEY_ID: 'rzp_live_abc', RAZORPAY_KEY_SECRET: 'secret-123' });
+    expectStatus(await call('put', '/admin/payouts/settings', ctx.admin.auth, { ...RULES, commissionBps: 500, commissionTaxBps: 1800, holdDays: 5 }), 200);
+    x.payments.pay_1 = { id: 'pay_1', order_id: 'order_1' };
+    await sql(`update merchant_payable_holds set last_tried_at = now() - interval '7 hours'`);
+    expect(await runMerchantPayouts()).toMatchObject({ counted: 1 });
+    expect(await sql('select kind, amount_paise, available_at <= now() as due from merchant_payable_entries')).toEqual([{ kind: 'order_sale', amount_paise: 20000, due: true }]);
+    expect(await sql('select order_id from merchant_payable_holds')).toEqual([]);
+  });
+
   it('pays what was kept when a substitute put a little more tax on a discounted order', async () => {
     const ctx = await setup({ account: false });
     expectStatus(await call('post', '/admin/coupons', ctx.admin.auth, { code: 'CPSE50', title: '₹50 off', discountType: 'flat', amountOffPaise: 5000, minOrderPaise: 0 }), 201);
@@ -273,6 +290,28 @@ describe('working out harder orders', () => {
     for (const o of orders) await flow.fulfil(o.store_id === other.store.id ? other : ctx.shop, o.id);
     await runMerchantPayouts();
     expect(await sql('select live, balance_paise from merchant_payable_balances order by balance_paise')).toEqual([{ live: true, balance_paise: 6000 }, { live: true, balance_paise: 20000 }]);
+  });
+
+  it('takes tax on the commission as its own line, rounded to the paisa', async () => {
+    const ctx = await setup({ account: false, rules: { commissionBps: 333, commissionTaxBps: 1800 } });
+    await sold(ctx);
+    await runMerchantPayouts();
+    expect(kinds(await lines(ctx))).toEqual({ order_sale: 20000, commission: -666, commission_tax: -120 }); // 119.88
+    expect((await summary(ctx)).balance.owedPaise).toBe(20000 - 666 - 120);
+    expect(expectStatus(await call('get', '/admin/payouts/overview', ctx.admin.auth), 200).totals).toMatchObject({ commission30DaysPaise: 666, commissionTax30DaysPaise: 120 });
+    await expectAddsUp();
+  });
+
+  it('is due at the first midnight in India after the order', async () => {
+    const ctx = await setup({ account: false });
+    // 23:59 and 00:01 in India: two minutes, and one night, apart. In the future, so nothing counts as late.
+    for (const [completed, due] of [['2035-01-10T18:29:00Z', '2035-01-10T18:30:00.000Z'], ['2035-01-10T18:31:00Z', '2035-01-11T18:30:00.000Z']]) {
+      const order = await sold(ctx, { today: true });
+      await sql('update orders set completed_at = $2 where id = $1', [order.id, completed]);
+      await runMerchantPayouts();
+      const [line] = await sql('select available_at from merchant_payable_entries where order_id = $1', [order.id]);
+      expect(new Date(line.available_at).toISOString()).toBe(due);
+    }
   });
 
   it('an order keeps the commission it was completed under', async () => {
@@ -347,6 +386,28 @@ describe('the payout account', () => {
 });
 
 describe('paying', () => {
+  it('waits for last night’s orders to be counted, so none is left for the next night', async () => {
+    const ctx = await setup();
+    await sold(ctx);
+    const { data } = await countOnly();
+    expect(data.accrued).toBe(1);
+    await sold(ctx, { quantity: 2 }); // finished before midnight, not counted yet
+    const start = async () => (await sql(`select create_merchant_payout($1, false, 'mock') as made`, [ctx.shop.store.id]))[0].made;
+    expect(await start()).toEqual({ result: 'not_counted_yet' });
+    await countOnly();
+    expect(await start()).toMatchObject({ result: 'created', amount_paise: 60000 });
+  });
+
+  it('leaves today’s orders for the coming midnight', async () => {
+    const ctx = await setup();
+    await sold(ctx, { today: true });
+    await runMerchantPayouts();
+    expect(await payouts()).toEqual([]);
+    expect((await summary(ctx)).balance).toMatchObject({ availablePaise: 0, heldPaise: 20000 });
+    const [{ hour, soon }] = await sql(`select to_char(available_at at time zone 'Asia/Kolkata', 'HH24:MI:SS') as hour, available_at between now() and now() + interval '1 day' as soon from merchant_payable_entries`);
+    expect({ hour, soon }).toEqual({ hour: '00:00:00', soon: true });
+  });
+
   it('waits out the hold and the minimum, then pays once a day', async () => {
     const ctx = await setup({ rules: { holdDays: 2, minPayoutPaise: 30000 } });
     await sold(ctx);

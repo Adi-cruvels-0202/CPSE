@@ -83,7 +83,7 @@ adminPayoutsRouter.get('/overview', requireAuth, requireAdmin, may, respond(asyn
 adminPayoutsRouter.put(
   '/settings',
   ...write(none, z.object({
-    isEnabled: z.boolean(), commissionBps: commission, holdDays: z.number().int().min(0).max(30), minPayoutPaise: z.number().int().min(100).max(10_000_000),
+    isEnabled: z.boolean(), commissionBps: commission, commissionTaxBps: commission, holdDays: z.number().int().min(0).max(30), minPayoutPaise: z.number().int().min(100).max(10_000_000),
   }).strict()),
   respond(async (req) => payouts.saveSettings(req.admin, req.body)),
 );

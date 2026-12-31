@@ -98,6 +98,10 @@ export function PayoutsAdminPage() {
           <Tile label="On its way" value={formatPaise(o.totals.onTheWayPaise)} />
           <Tile label="Paid in 30 days" value={formatPaise(o.totals.paid30DaysPaise)} />
           <Tile label="Commission in 30 days" value={formatPaise(o.totals.commission30DaysPaise)} />
+          <Tile
+            label="Tax on commission in 30 days"
+            value={formatPaise(o.totals.commissionTax30DaysPaise)}
+          />
           <Tile label="Accounts to approve" value={String(o.totals.accountsWaiting)} />
           <Tile label="Need attention" value={String(o.totals.needsAttention)} />
         </div>
@@ -235,13 +239,16 @@ function SettingsModal({
   const { showToast } = useToast();
   const [isEnabled, setEnabled] = useState(settings.isEnabled);
   const [commission, setCommission] = useState(String(settings.commissionBps / 100));
+  const [tax, setTax] = useState(String(settings.commissionTaxBps / 100));
   const [hold, setHold] = useState(String(settings.holdDays));
   const [min, setMin] = useState(paiseToRupees(settings.minPayoutPaise));
   const bps = toBps(commission);
+  const taxBps = toBps(tax);
   const holdDays = /^\d{1,2}$/.test(hold.trim()) && Number(hold) <= 30 ? Number(hold) : null;
   const minPaise = rupeesToPaise(min);
   const valid =
     bps !== null &&
+    taxBps !== null &&
     holdDays !== null &&
     minPaise !== null &&
     minPaise >= 100 &&
@@ -251,6 +258,7 @@ function SettingsModal({
       adminApi.savePayoutSettings({
         isEnabled,
         commissionBps: bps!,
+        commissionTaxBps: taxBps!,
         holdDays: holdDays!,
         minPayoutPaise: minPaise!,
       }),
@@ -282,7 +290,7 @@ function SettingsModal({
           <p role="status">
             {testMode
               ? "Test mode: no real money will move."
-              : "Shops will be sent real money by themselves, every day."}{" "}
+              : "Shops will be sent real money by themselves, every night at 12."}{" "}
             {!settings.startsAt && "Only orders completed from now on are counted."}
           </p>
         )}
@@ -299,8 +307,20 @@ function SettingsModal({
           />
         </div>
         <div className="input-wrapper">
+          <label className="input-label" htmlFor="ps-tax">
+            Tax on the commission (%, 0 to 50)
+          </label>
+          <input
+            id="ps-tax"
+            className="input-field"
+            inputMode="decimal"
+            value={tax}
+            onChange={(e) => setTax(e.target.value)}
+          />
+        </div>
+        <div className="input-wrapper">
           <label className="input-label" htmlFor="ps-hold">
-            Days to wait after an order is completed (0 to 30)
+            Extra days to wait (0 = paid at 12 the same night)
           </label>
           <input
             id="ps-hold"

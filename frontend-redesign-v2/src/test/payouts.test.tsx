@@ -43,9 +43,10 @@ const summary = {
   rejectedAccount: null,
   terms: {
     isEnabled: true,
-    holdDays: 2,
+    holdDays: 0,
     minPayoutPaise: 10000,
     commissionBps: 0,
+    commissionTaxBps: 1800,
     isPaused: false,
     pauseReason: null,
   },
@@ -122,7 +123,8 @@ describe("the admin payouts page", () => {
         isEnabled: false,
         startsAt: null,
         commissionBps: 0,
-        holdDays: 2,
+        commissionTaxBps: 1800,
+        holdDays: 0,
         minPayoutPaise: 10000,
       },
       totals: {
@@ -131,6 +133,7 @@ describe("the admin payouts page", () => {
         onTheWayPaise: 0,
         paid30DaysPaise: 0,
         commission30DaysPaise: 0,
+        commissionTax30DaysPaise: 0,
         accountsWaiting: 0,
         needsAttention: 0,
         heldOrders: 0,
@@ -214,7 +217,8 @@ describe("the admin payouts page", () => {
       expect(save).toHaveBeenCalledWith({
         isEnabled: true,
         commissionBps: 255,
-        holdDays: 2,
+        commissionTaxBps: 1800,
+        holdDays: 0,
         minPayoutPaise: 25000,
       }),
     );

@@ -18,7 +18,7 @@ const check = (error, message) => {
 
 export const STATUS_LABELS = { queued: 'Starting', processing: 'On its way', paid: 'Paid', failed: 'Did not go through', reversed: 'Returned by the bank' };
 const KIND_LABELS = {
-  order_sale: 'Paid by the customer', platform_discount: 'Discount paid by CPSE', delivery_fee: 'Delivery fee', commission: 'CPSE commission',
+  order_sale: 'Paid by the customer', platform_discount: 'Discount paid by CPSE', delivery_fee: 'Delivery fee', commission: 'CPSE commission', commission_tax: 'Tax on commission',
   adjustment: 'Correction', payout: 'Sent to you', payout_returned: 'Payout returned',
 };
 
@@ -50,7 +50,7 @@ async function settingsRow() {
   return data;
 }
 const toSettings = (row) => ({
-  isEnabled: row.is_enabled, startsAt: row.starts_at ?? null, commissionBps: row.commission_bps, holdDays: row.hold_days, minPayoutPaise: row.min_payout_paise,
+  isEnabled: row.is_enabled, startsAt: row.starts_at ?? null, commissionBps: row.commission_bps, commissionTaxBps: row.commission_tax_bps, holdDays: row.hold_days, minPayoutPaise: row.min_payout_paise,
 });
 
 async function termsRow(storeId) {
@@ -99,7 +99,7 @@ export async function summary(store) {
     ready: true, testMode: !isLive, ...now,
     terms: {
       isEnabled: set.is_enabled, holdDays: set.hold_days, minPayoutPaise: set.min_payout_paise,
-      commissionBps: terms?.commission_bps ?? set.commission_bps, isPaused: terms?.is_paused ?? false, pauseReason: terms?.is_paused ? terms.pause_reason : null,
+      commissionBps: terms?.commission_bps ?? set.commission_bps, commissionTaxBps: set.commission_tax_bps, isPaused: terms?.is_paused ?? false, pauseReason: terms?.is_paused ? terms.pause_reason : null,
     },
   };
 }
@@ -189,7 +189,7 @@ export async function overview() {
     ready: true, testMode: !isLive, provider: env.PAYOUT_PROVIDER, settings: toSettings(await settingsRow()),
     totals: {
       owedPaise: data.owed_paise, overpaidPaise: data.overpaid_paise, onTheWayPaise: data.on_the_way_paise, paid30DaysPaise: data.paid_30_days_paise,
-      commission30DaysPaise: data.commission_30_days_paise, accountsWaiting: data.accounts_waiting, needsAttention: data.needs_attention, heldOrders: data.held_orders,
+      commission30DaysPaise: data.commission_30_days_paise, commissionTax30DaysPaise: data.commission_tax_30_days_paise, accountsWaiting: data.accounts_waiting, needsAttention: data.needs_attention, heldOrders: data.held_orders,
     },
   };
 }
@@ -208,7 +208,7 @@ export async function saveSettings(admin, input) {
   const before = await settingsRow();
   await countUnderOldRules(before);
   const { error } = await supabaseAdmin.from('merchant_payout_settings').update({
-    is_enabled: input.isEnabled, commission_bps: input.commissionBps, hold_days: input.holdDays, min_payout_paise: input.minPayoutPaise, updated_by: admin.id,
+    is_enabled: input.isEnabled, commission_bps: input.commissionBps, commission_tax_bps: input.commissionTaxBps, hold_days: input.holdDays, min_payout_paise: input.minPayoutPaise, updated_by: admin.id,
     // Only orders completed from the first switch-on are counted.
     ...(input.isEnabled && !before.starts_at ? { starts_at: new Date().toISOString() } : {}),
   }).eq('id', 1);

@@ -628,7 +628,7 @@ export interface PayoutBalance { owedPaise: number; availablePaise: number; held
 export interface PayoutSummary {
   ready: true; testMode: boolean; balance: PayoutBalance;
   account: PayoutAccount | null; pendingAccount: PayoutAccount | null; rejectedAccount: PayoutAccount | null;
-  terms: { isEnabled: boolean; holdDays: number; minPayoutPaise: number; commissionBps: number; isPaused: boolean; pauseReason: string | null };
+  terms: { isEnabled: boolean; holdDays: number; minPayoutPaise: number; commissionBps: number; commissionTaxBps: number; isPaused: boolean; pauseReason: string | null };
 }
 export interface ShopPayout {
   id: string; amountPaise: number; status: PayoutStatus; statusLabel: string; account: { kind: 'bank' | 'upi'; masked: string } | null;

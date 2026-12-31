@@ -5,11 +5,15 @@
 --
 --   completed online order ─▶ merchant_order_payables (the sums, once)
 --                          └▶ merchant_payable_entries (the ledger) ─▶ balance
---   balance past its hold ─▶ merchant_payouts (debited at once) ─▶ partner
+--   the balance at midnight ─▶ merchant_payouts (debited at once) ─▶ partner
 --   a payout that fails or comes back ─▶ a new credit line; nothing is edited
 --
 -- Each kind of money is its own line: what the customer paid for goods, the
--- discounts CPSE pays for, the delivery fee, and CPSE's commission.
+-- discounts CPSE pays for, the delivery fee, CPSE's commission, and the tax on it.
+--
+-- Settling is daily: orders completed before midnight in India are due at that
+-- midnight, and the job sends them then. Money that becomes due by day (a
+-- correction, an account approved late) goes with the next run.
 --
 -- `live` separates real money from test money (the mock and test keys) on every
 -- row. The two never mix: a test payment can never become a real transfer.
@@ -30,13 +34,17 @@ create table if not exists public.merchant_payout_settings (
   starts_at         timestamptz,
   -- Hundredths of a percent: 250 = 2.5%.
   commission_bps    integer not null default 0,
-  hold_days         integer not null default 2,
+  -- Tax CPSE charges on its commission: 1800 = 18%.
+  commission_tax_bps integer not null default 1800,
+  -- Whole days to wait after that midnight.
+  hold_days         integer not null default 0,
   min_payout_paise  integer not null default 10000,
   updated_by        uuid,
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
   constraint merchant_payout_settings_one check (id = 1),
   constraint merchant_payout_settings_commission check (commission_bps between 0 and 5000),
+  constraint merchant_payout_settings_tax check (commission_tax_bps between 0 and 5000),
   constraint merchant_payout_settings_hold check (hold_days between 0 and 30),
   constraint merchant_payout_settings_min check (min_payout_paise between 100 and 10000000),
   constraint merchant_payout_settings_started check (not is_enabled or starts_at is not null)
@@ -163,10 +171,10 @@ create table if not exists public.merchant_payable_entries (
   recorded_by          uuid,
   created_at           timestamptz not null default now(),
   constraint merchant_payable_entries_kind check (kind in
-    ('order_sale', 'platform_discount', 'delivery_fee', 'commission', 'adjustment', 'payout', 'payout_returned')),
+    ('order_sale', 'platform_discount', 'delivery_fee', 'commission', 'commission_tax', 'adjustment', 'payout', 'payout_returned')),
   constraint merchant_payable_entries_sign check (case
     when kind in ('order_sale', 'platform_discount', 'delivery_fee', 'payout_returned') then amount_paise > 0
-    when kind in ('commission', 'payout') then amount_paise < 0
+    when kind in ('commission', 'commission_tax', 'payout') then amount_paise < 0
     else amount_paise <> 0 end),
   constraint merchant_payable_entries_refs check (case
     when kind in ('payout', 'payout_returned') then payout_id is not null and order_id is null
@@ -193,11 +201,13 @@ create table if not exists public.merchant_order_payables (
   commission_base_paise    integer not null,
   commission_bps           integer not null,
   commission_paise         integer not null,
+  commission_tax_bps       integer not null,
+  commission_tax_paise     integer not null,
   net_paise                integer not null,
   created_at               timestamptz not null default now(),
   constraint merchant_order_payables_amounts check (sale_paise >= 0 and platform_discount_paise >= 0 and delivery_paise >= 0
-    and commission_base_paise >= 0 and commission_paise >= 0),
-  constraint merchant_order_payables_net check (net_paise = sale_paise + platform_discount_paise + delivery_paise - commission_paise)
+    and commission_base_paise >= 0 and commission_paise >= 0 and commission_tax_paise >= 0),
+  constraint merchant_order_payables_net check (net_paise = sale_paise + platform_discount_paise + delivery_paise - commission_paise - commission_tax_paise)
 );
 create index if not exists merchant_order_payables_store_idx on public.merchant_order_payables (store_id, created_at desc);
 
@@ -209,6 +219,7 @@ create table if not exists public.merchant_payable_holds (
   reason         text not null,
   -- The rules when it was first held, used if it is counted later.
   commission_bps integer not null,
+  commission_tax_bps integer not null,
   hold_days      integer not null,
   tries          integer not null default 1,
   last_tried_at  timestamptz not null default now(),
@@ -373,6 +384,8 @@ declare
   v_base      integer;
   v_bps       integer;
   v_fee       integer;
+  v_tax_bps   integer;
+  v_tax       integer;
   v_from      timestamptz;
 begin
   select * into v_set from public.merchant_payout_settings where id = 1;
@@ -431,14 +444,17 @@ begin
   select coalesce((select commission_bps from public.merchant_payable_holds where order_id = v_order.id),
     (select commission_bps from public.merchant_payout_terms where store_id = v_order.store_id), v_set.commission_bps) into v_bps;
   select coalesce((select hold_days from public.merchant_payable_holds where order_id = v_order.id), v_set.hold_days) into v_set.hold_days;
+  select coalesce((select commission_tax_bps from public.merchant_payable_holds where order_id = v_order.id), v_set.commission_tax_bps) into v_tax_bps;
   v_fee := ((v_base::bigint * v_bps + 5000) / 10000)::integer;
+  v_tax := ((v_fee::bigint * v_tax_bps + 5000) / 10000)::integer;
 
   insert into public.merchant_order_payables (order_id, store_id, live, sale_paise, platform_discount_paise, delivery_paise,
-    commission_base_paise, commission_bps, commission_paise, net_paise)
-  values (v_order.id, v_order.store_id, v_live, v_sale, v_platform, v_delivery, v_base, v_bps, v_fee,
-    v_sale + v_platform + v_delivery - v_fee);
+    commission_base_paise, commission_bps, commission_paise, commission_tax_bps, commission_tax_paise, net_paise)
+  values (v_order.id, v_order.store_id, v_live, v_sale, v_platform, v_delivery, v_base, v_bps, v_fee, v_tax_bps, v_tax,
+    v_sale + v_platform + v_delivery - v_fee - v_tax);
 
-  v_from := v_order.completed_at + make_interval(days => v_set.hold_days);
+  -- The first midnight in India after it was completed, and any extra days.
+  v_from := (date_trunc('day', v_order.completed_at at time zone 'Asia/Kolkata') + make_interval(days => 1 + v_set.hold_days)) at time zone 'Asia/Kolkata';
   if v_sale > 0 then
     perform public.post_merchant_payable(v_order.store_id, v_live, 'order_sale', v_sale, 'order_sale:' || v_order.id, v_order.id, null, v_from);
   end if;
@@ -450,6 +466,9 @@ begin
   end if;
   if v_fee > 0 then
     perform public.post_merchant_payable(v_order.store_id, v_live, 'commission', -v_fee, 'commission:' || v_order.id, v_order.id, null, v_from);
+  end if;
+  if v_tax > 0 then
+    perform public.post_merchant_payable(v_order.store_id, v_live, 'commission_tax', -v_tax, 'commission_tax:' || v_order.id, v_order.id, null, v_from);
   end if;
   return 'accrued';
 end;
@@ -469,6 +488,7 @@ declare
   v_store    uuid;
   v_result   text;
   v_bps      integer;
+  v_tax_bps  integer;
   v_days     integer;
   v_accrued  integer := 0;
   v_held     integer := 0;
@@ -500,11 +520,11 @@ begin
       delete from public.merchant_payable_holds where order_id = v_id;
     elsif v_result like 'held:%' then
       v_held := v_held + 1;
-      select o.store_id, coalesce(t.commission_bps, s.commission_bps), s.hold_days into v_store, v_bps, v_days
+      select o.store_id, coalesce(t.commission_bps, s.commission_bps), s.commission_tax_bps, s.hold_days into v_store, v_bps, v_tax_bps, v_days
         from public.orders o join public.merchant_payout_settings s on s.id = 1
         left join public.merchant_payout_terms t on t.store_id = o.store_id where o.id = v_id;
-      insert into public.merchant_payable_holds (order_id, store_id, reason, commission_bps, hold_days)
-      values (v_id, v_store, substr(v_result, 6), v_bps, v_days)
+      insert into public.merchant_payable_holds (order_id, store_id, reason, commission_bps, commission_tax_bps, hold_days)
+      values (v_id, v_store, substr(v_result, 6), v_bps, v_tax_bps, v_days)
       on conflict (order_id) do update set reason = excluded.reason, tries = merchant_payable_holds.tries + 1, last_tried_at = now();
     end if;
   end loop;
@@ -583,6 +603,17 @@ begin
       return jsonb_build_object('result', 'paid_today');
     end if;
     if v_amount < v_set.min_payout_paise then return jsonb_build_object('result', 'nothing_due'); end if;
+    -- One payout a day, so it waits until last night's orders are all counted;
+    -- otherwise the ones left out would wait another day. Held orders do not count.
+    if exists (select 1 from public.orders o
+                where o.store_id = p_store_id and o.status = 'completed' and o.payment_method = 'online' and o.payment_status = 'paid'
+                  and o.completed_at >= v_set.starts_at
+                  and o.completed_at < date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'
+                  and not exists (select 1 from public.merchant_order_payables p where p.order_id = o.id)
+                  and not exists (select 1 from public.merchant_payable_holds h where h.order_id = o.id)
+                  and not exists (select 1 from public.payments y where y.order_id = o.id and y.status = 'paid' and y.provider not in ('mock', 'razorpay'))) then
+      return jsonb_build_object('result', 'not_counted_yet');
+    end if;
   else
     if v_amount < 100 then return jsonb_build_object('result', 'nothing_due'); end if;
   end if;
@@ -799,6 +830,7 @@ as $$
     'on_the_way_paise', coalesce((select sum(amount_paise) from public.merchant_payouts where live = p_live and status in ('queued', 'processing')), 0),
     'paid_30_days_paise', coalesce((select sum(amount_paise) from public.merchant_payouts where live = p_live and status = 'paid' and paid_at >= now() - interval '30 days'), 0),
     'commission_30_days_paise', coalesce((select sum(commission_paise) from public.merchant_order_payables where live = p_live and created_at >= now() - interval '30 days'), 0),
+    'commission_tax_30_days_paise', coalesce((select sum(commission_tax_paise) from public.merchant_order_payables where live = p_live and created_at >= now() - interval '30 days'), 0),
     'held_orders', (select count(*) from public.merchant_payable_holds where settled_at is null),
     'accounts_waiting', (select count(*) from public.merchant_payout_accounts where live = p_live and status = 'pending'),
     'needs_attention', (

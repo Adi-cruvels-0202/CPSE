@@ -75,9 +75,11 @@ export default function PayoutsPage() {
             />
             <Tile
               label={
-                s.terms.holdDays === 0
+                !s.terms.isEnabled || s.terms.isPaused
                   ? "Waiting"
-                  : `Waiting (${s.terms.holdDays} ${s.terms.holdDays === 1 ? "day" : "days"} after the order)`
+                  : s.terms.holdDays === 0
+                    ? "Due at midnight"
+                    : `Waiting (${s.terms.holdDays} more ${s.terms.holdDays === 1 ? "day" : "days"} after midnight)`
               }
               value={formatPaise(Math.max(0, s.balance.heldPaise))}
             />
@@ -94,9 +96,9 @@ export default function PayoutsPage() {
               ? `Payouts are paused by CPSE: ${s.terms.pauseReason}`
               : !s.terms.isEnabled
                 ? "CPSE is not sending payouts at the moment. What you are owed is kept here."
-                : `Paid once a day, when at least ${formatPaise(s.terms.minPayoutPaise)} is ready.`}{" "}
+                : `Settled every night around 12, when at least ${formatPaise(s.terms.minPayoutPaise)} is ready.`}{" "}
             {s.terms.commissionBps > 0
-              ? `CPSE’s commission is ${s.terms.commissionBps / 100}% of the goods, before tax and delivery.`
+              ? `CPSE’s commission is ${s.terms.commissionBps / 100}% of the goods, before tax and delivery${s.terms.commissionTaxBps > 0 ? `, plus ${s.terms.commissionTaxBps / 100}% tax on the commission` : ""}.`
               : "CPSE takes no commission."}
           </p>
 

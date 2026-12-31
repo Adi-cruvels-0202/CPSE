@@ -174,8 +174,9 @@ async function findMode(orderId) {
     if (typeof live !== 'boolean') return false;
     const { error } = await supabaseAdmin.from('payments').update({ raw_payload: { ...payment.raw_payload, live } }).eq('id', payment.id);
     if (error) return false;
-    const { error: clearError } = await supabaseAdmin.from('merchant_payable_holds').delete().eq('order_id', orderId).is('settled_at', null);
-    return !clearError;
+    // Due again now. The row stays: it holds the rules the order was completed under.
+    const { error: dueError } = await supabaseAdmin.from('merchant_payable_holds').update({ last_tried_at: new Date(0).toISOString() }).eq('order_id', orderId).is('settled_at', null);
+    return !dueError;
   } catch (reason) {
     logger.warn('Could not ask whether a payment was real', { orderId, reason: reason?.message });
     return false;

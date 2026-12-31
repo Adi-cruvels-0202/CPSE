@@ -24,6 +24,7 @@ export interface PayoutSettings {
   isEnabled: boolean;
   startsAt: string | null;
   commissionBps: number;
+  commissionTaxBps: number;
   holdDays: number;
   minPayoutPaise: number;
 }
@@ -38,6 +39,7 @@ export interface PayoutOverview {
     onTheWayPaise: number;
     paid30DaysPaise: number;
     commission30DaysPaise: number;
+    commissionTax30DaysPaise: number;
     accountsWaiting: number;
     needsAttention: number;
     heldOrders: number;

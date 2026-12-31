@@ -17,6 +17,7 @@ import { ROLES } from '../../lib/adminPermissions.js';
 import { adminRewardsRouter } from '../rewards/rewards.routes.js';
 import { adminVouchersRouter } from '../vouchers/voucher.routes.js';
 import { adminDeliveryRouter, adminRidersRouter } from '../delivery/delivery.routes.js';
+import { adminFinanceRouter } from '../finance/finance.routes.js';
 import { adminCouponsRouter, adminReferralsRouter } from '../promotions/promotions.routes.js';
 import { adminGoogleRouter } from '../google/google.routes.js';
 import { adminPayoutsRouter } from '../payouts/payout.routes.js';
@@ -286,6 +287,7 @@ adminRouter.delete(
 adminRouter.use('/rewards', adminRewardsRouter);
 adminRouter.use('/vouchers', adminVouchersRouter);
 adminRouter.use('/delivery', adminDeliveryRouter);
+adminRouter.use('/finance', adminFinanceRouter);
 adminRouter.use('/riders', adminRidersRouter);
 adminRouter.use('/coupons', adminCouponsRouter);
 adminRouter.use('/referrals', adminReferralsRouter);

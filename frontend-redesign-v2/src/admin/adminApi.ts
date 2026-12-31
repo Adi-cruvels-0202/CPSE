@@ -250,6 +250,13 @@ export interface RewardSettings {
   vouchersEnabled: boolean; maxVouchersPerDay: number | null;
   referralEnabled: boolean; referrerBonus: number; refereeBonus: number; referralMinOrderPaise: number; maxReferralsPerCustomer: number | null;
 }
+/** Coin rules for one city (migration 0063); null = the platform setting. */
+export interface CityRuleFields {
+  earningEnabled: boolean | null; earnCoinsPer100: number | null; minOrderPaiseToEarn: number | null; maxCoinsPerOrder: number | null;
+  redemptionEnabled: boolean | null; maxRedeemPercent: number | null; minOrderPaiseToRedeem: number | null;
+  maxRedeemCoinsPerOrder: number | null; maxRedeemPaisePerOrder: number | null;
+}
+export interface CityRule extends CityRuleFields { city: string; shops: number; updatedAt: string }
 export interface PlatformCoupon {
   id: string; code: string; title: string; description: string | null; discountType: 'percent' | 'flat' | 'free_delivery';
   percentOff: number | null; amountOffPaise: number | null; maxDiscountPaise: number | null; minOrderPaise: number;
@@ -306,6 +313,42 @@ export interface DeliveryReport {
   };
 }
 export type ReportQuery = { from: string; to: string; provider?: string; zoneId?: string };
+
+/** Admin → Finance (spec §4.3). Money in paise, each kind in its own field; read-only. */
+type Tally = { count: number; amountPaise: number };
+type VoucherTally = { count: number; faceValuePaise: number; coinValuePaise: number };
+type CoinTally = { grants: number; coins: number; coinsTakenBack: number; valuePaise: number };
+export interface FinanceShopRow {
+  storeId: string; storeName: string; orders: number; coinDiscountPaise: number; cpseCoinPaise: number; shopCoinPaise: number;
+  cpseCouponPaise: number; shopCampaignPaise: number; netDiscountFundingPaise: number;
+}
+export interface FinanceReport {
+  range: { from: string; to: string };
+  truncated: boolean;
+  discounts: {
+    coins: { orders: number; coins: number; discountPaise: number; cpsePaise: number; shopPaise: number; reversedOrders: number };
+    cpseCoupons: { uses: number; discountPaise: number; shopDeliveryWaivedPaise: number; cpseDeliveryWaivedPaise: number };
+    campaignCoins: { cpse: CoinTally; shops: CoinTally };
+    cpseFundedPaise: number;
+    shopFundedPaise: number;
+  };
+  shops: FinanceShopRow[];
+  vouchers: { issued: VoucherTally; issuing: VoucherTally; failed: VoucherTally; providerCostKnown: boolean };
+  riders: {
+    earnedPaise: number; byKind: Record<string, number>; paidOutPaise: number; payouts: number; unpaidNowPaise: number; ridersOwed: number;
+    ridersBelowZero: Tally;
+  };
+  delivery: { customerFeePaise: number; partnerCostPaise: number; partnerCostAtRiskPaise: number; riderPayPaise: number; riderAdjustmentsPaise: number; marginPaise: number };
+  payments: {
+    online: Tally & { byProvider: Record<string, Tally> };
+    cash: Tally;
+    khata: Tally;
+    refunded: Tally & { byMethod: Record<string, number> };
+    refundsFailed: Tally;
+    refundsOpenNow: Tally;
+  };
+}
+export type FinanceQuery = { from: string; to: string };
 export interface DeliveryProvider { code: string; name: string; isEnabled: boolean; priority: number; maxCostPaise: number | null; maxEtaMinutes: number | null }
 export interface DeliveryZone { id: string; name: string; city: string | null; centreLat: number; centreLng: number; radiusKm: number; isActive: boolean }
 export interface AdminDelivery {
@@ -402,10 +445,16 @@ export const adminApi = {
   reply: (id: string, body: string, resolve = false) => post<{ conversation: Conversation }>(`/admin/support/${id}/messages`, { body, resolve }),
   rewardSettings: () => get<{ settings: RewardSettings }>("/admin/rewards/settings"),
   saveRewardSettings: (body: Partial<Omit<RewardSettings, "updatedAt">>) => put<{ settings: RewardSettings }>("/admin/rewards/settings", body),
+  cityRules: () => get<{ rules: CityRule[]; cities: { city: string; shops: number }[] }>("/admin/rewards/city-rules"),
+  saveCityRule: (city: string, body: Partial<CityRuleFields>) =>
+    put<{ rule: CityRule }>("/admin/rewards/city-rules", { city, ...body }),
+  removeCityRule: (city: string) => del<{ removed: true }>(`/admin/rewards/city-rules?city=${encodeURIComponent(city)}`),
   coinCampaigns: () => get<{ campaigns: CoinCampaign[]; ready: boolean }>("/admin/rewards/campaigns"),
   createCoinCampaign: (body: Record<string, unknown>) => post<{ campaign: CoinCampaign }>("/admin/rewards/campaigns", body),
   updateCoinCampaign: (id: string, body: Record<string, unknown>) => patch<{ campaign: CoinCampaign }>(`/admin/rewards/campaigns/${id}`, body),
   rewardSummary: () => get<{ summary: RewardSummary }>("/admin/rewards/summary"),
+  rewardAnalytics: (from: string, to: string) =>
+    get<RewardAnalytics>(`/admin/rewards/analytics?from=${from}&to=${to}`),
   rewardWallets: (params: { search?: string; page?: number }) => send<{ wallets: { customer: RewardPerson; wallet: RewardWallet }[] }>({ method: "get", url: "/admin/rewards/wallets", params }),
   rewardWallet: (customerId: string, page = 1) => send<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>({ method: "get", url: `/admin/rewards/wallets/${customerId}`, params: { page } }),
   adjustCoins: (customerId: string, body: { coins: number; reason: string; idempotencyKey: string }) =>
@@ -436,6 +485,8 @@ export const adminApi = {
   createDeliveryZone: (body: Omit<DeliveryZone, 'id'>) => post<{ zone: DeliveryZone }>("/admin/delivery/zones", body),
   deliveryReport: (q: ReportQuery) => get<{ report: DeliveryReport }>("/admin/delivery/reports", q),
   exportDeliveryReport: (q: ReportQuery) => download("/admin/delivery/reports/export", q),
+  finance: (q: FinanceQuery) => get<{ finance: FinanceReport }>("/admin/finance/reconciliation", q),
+  exportFinanceShops: (q: FinanceQuery) => download("/admin/finance/reconciliation/shops.csv", q),
   riderIncentives: () => get<{ rules: RiderIncentive[]; available: boolean }>("/admin/delivery/incentives"),
   createRiderIncentive: (body: Record<string, unknown>) => post<{ rule: RiderIncentive }>("/admin/delivery/incentives", body),
   updateRiderIncentive: (ruleId: string, body: Record<string, unknown>) => patch<{ rule: RiderIncentive }>(`/admin/delivery/incentives/${ruleId}`, body),
@@ -513,3 +564,94 @@ export const adminApi = {
   changeAdminRole: (adminId: string, role: string, reason: string) => patch<Team>(`/admin/admins/${adminId}`, { role, reason }),
   removeAdmin: (adminId: string, reason: string) => del<Team>(`/admin/admins/${adminId}`, { reason }),
 };
+
+/** `GET /admin/rewards/analytics` (migration 0067). Coins are counts; money is paise. */
+export interface RewardAnalyticsPlace {
+  key: string;
+  earned: number;
+  bonus: number;
+  campaign: number;
+  used: number;
+  reversed: number;
+  ordersEarning: number;
+  ordersWithCoins: number;
+  coinDiscountPaise: number;
+  couponUses: number;
+  couponDiscountPaise: number;
+  couponWaivedDeliveryPaise: number;
+}
+export interface RewardAnalytics {
+  from: string;
+  to: string;
+  coinValuePaise: number;
+  totals: {
+    earned: number;
+    bonus: number;
+    campaign: number;
+    usedAtShops: number;
+    returnedAtShops: number;
+    usedForVouchers: number;
+    returnedForVouchers: number;
+    reversed: number;
+    expired: number;
+    adjustedIn: number;
+    adjustedOut: number;
+    ordersEarning: number;
+    ordersWithCoins: number;
+    coinDiscountPaise: number;
+    coinDiscountPlatformPaise: number;
+    coinDiscountMerchantPaise: number;
+    voucherValuePaise: number;
+    couponUses: number;
+    couponUsesReversed: number;
+    couponDiscountPaise: number;
+    couponWaivedDeliveryPaise: number;
+  };
+  byCity: RewardAnalyticsPlace[];
+  byShopType: RewardAnalyticsPlace[];
+  byDay: { day: string; given: number; used: number; expired: number }[];
+  coinCampaigns: {
+    id: string;
+    name: string;
+    kind: "multiplier" | "bonus";
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    startsAt: string;
+    endsAt: string;
+    isActive: boolean;
+    approved: boolean;
+    givenCoins: number;
+    givenValuePaise: number;
+    takenBackCoins: number;
+    customers: number;
+    orders: number;
+    budgetCoins: number;
+    spentCoins: number;
+    leftCoins: number;
+  }[];
+  couponCampaigns: {
+    id: string;
+    name: string;
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    startsAt: string;
+    endsAt: string;
+    isActive: boolean;
+    uses: number;
+    givenPaise: number;
+    budgetPaise: number;
+    spentPaise: number;
+    leftPaise: number;
+  }[];
+  coupons: {
+    id: string;
+    code: string;
+    title: string;
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    uses: number;
+    reversedUses: number;
+    discountPaise: number;
+    waivedDeliveryPaise: number;
+  }[];
+}

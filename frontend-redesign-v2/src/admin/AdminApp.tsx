@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type FormEvent, type Re
 import { CoinCampaigns } from '@/merchant/components/rewards/CoinCampaigns';
 import { NavLink, Navigate, Route, Routes, useNavigate } from './router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Coins, LayoutGrid, MapPin, MessageSquareWarning, ShieldCheck, Store, TriangleAlert, UserRound, History, Loader2 } from 'lucide-react';
+import { Coins, IndianRupee, LayoutGrid, MapPin, MessageSquareWarning, ShieldCheck, Store, TriangleAlert, UserRound, History, Loader2 } from 'lucide-react';
 import { useRouterState } from '@tanstack/react-router';
 import {
   adminApi, readAdminSession, writeAdminSession,
@@ -10,11 +10,13 @@ import {
   type RewardEntry, type RewardSettings, type VoucherBrand,
 } from './adminApi';
 import { DeliveryPage, RidersPage } from './AdminDelivery';
+import { CityRules } from './AdminCityRules';
 import { PlatformCoupons, Referrals } from './AdminPromotions';
 import { GooglePage } from './AdminGoogle';
 import { PayoutsAdminPage } from './AdminPayouts';
 import { AlertBanner, AlertsPage } from './AdminAlerts';
 import { useAlertSummary } from './useAlertSummary';
+import { FinancePage } from './AdminFinance';
 import { ApiError, errorMessage } from '@/merchant/api/client';
 import { useToast } from '@/merchant/hooks/useToast';
 import { Logo } from '@/components/cpse/Logo';
@@ -24,6 +26,7 @@ import { EmptyState, ErrorState, Modal, PageHeader, Pagination, Spinner, SubTabs
 import { IconCheck, IconClipboard, IconDashboard, IconHistory, IconLogOut, IconSearch, IconStore, IconTag, IconUser } from '@/merchant/components/icons/Icons';
 import { formatPaise } from '@/merchant/lib/money';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { RewardAnalyticsView } from './AdminRewardAnalytics';
 
 /**
  * The CPSE admin portal in the V2 design, at /v2/admin — the same screens
@@ -43,7 +46,7 @@ const useCan = () => {
 };
 const PAGE_PERMISSION: Record<string, string> = {
   '/admin/overview': 'overview.view', '/admin/verifications': 'stores.review', '/admin/stores': 'stores.view', '/admin/accounts': 'accounts.view',
-  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/payouts': 'payouts.manage', '/admin/google': 'google.view', '/admin/alerts': 'alerts.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
+  '/admin/support': 'support.handle', '/admin/rewards': 'rewards.view', '/admin/finance': 'reconciliation.view', '/admin/delivery': 'delivery.view', '/admin/riders': 'delivery.view', '/admin/payouts': 'payouts.manage', '/admin/google': 'google.view', '/admin/alerts': 'alerts.view', '/admin/admins': 'admins.manage', '/admin/log': 'log.view',
 };
 const allowed = (admin: AdminMe) => (item: { to: string }) => !admin.permissions || admin.permissions.includes(PAGE_PERMISSION[item.to] ?? '');
 
@@ -63,6 +66,7 @@ const NAV: { to: string; label: string; icon: ReactNode }[] = [
   { to: '/admin/accounts', label: 'Accounts', icon: <IconUser size={18} /> },
   { to: '/admin/support', label: 'Escalated support', icon: <IconClipboard size={18} /> },
   { to: '/admin/rewards', label: 'Rewards', icon: <IconTag size={18} /> },
+  { to: '/admin/finance', label: 'Finance', icon: <IndianRupee size={18} /> },
   { to: '/admin/delivery', label: 'Delivery', icon: <IconStore size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <IconUser size={18} /> },
   { to: '/admin/payouts', label: 'Payouts', icon: <Coins size={18} /> },
@@ -82,6 +86,7 @@ const MORE_NAV = [
   { to: '/admin/accounts', label: 'Accounts', icon: <UserRound size={18} /> },
   { to: '/admin/support', label: 'Escalated support', icon: <MessageSquareWarning size={18} /> },
   { to: '/admin/rewards', label: 'Rewards', icon: <Coins size={18} /> },
+  { to: '/admin/finance', label: 'Finance', icon: <IndianRupee size={18} /> },
   { to: '/admin/delivery', label: 'Delivery', icon: <Store size={18} /> },
   { to: '/admin/riders', label: 'Riders', icon: <UserRound size={18} /> },
   { to: '/admin/payouts', label: 'Payouts', icon: <Coins size={18} /> },
@@ -204,6 +209,7 @@ export default function AdminApp() {
               <Route path="accounts" element={<Gate permission="accounts.view"><AccountsPage /></Gate>} />
               <Route path="support" element={<Gate permission="support.handle"><SupportQueue /></Gate>} />
               <Route path="rewards" element={<Gate permission="rewards.view"><RewardsPage /></Gate>} />
+              <Route path="finance" element={<Gate permission="reconciliation.view"><FinancePage /></Gate>} />
               <Route path="delivery" element={<Gate permission="delivery.view"><DeliveryRoute /></Gate>} />
               <Route path="riders" element={<Gate permission="delivery.view"><RidersRoute /></Gate>} />
               <Route path="payouts" element={<Gate permission="payouts.manage"><PayoutsAdminPage /></Gate>} />
@@ -908,12 +914,12 @@ function RidersRoute() {
 
 function RewardsPage() {
   const can = useCan();
-  const [tab, setTab] = useState<'rules' | 'wallets' | 'vouchers' | 'coupons' | 'campaigns' | 'referrals'>('rules');
+  const [tab, setTab] = useState<'rules' | 'cities' | 'wallets' | 'vouchers' | 'coupons' | 'campaigns' | 'referrals' | 'analytics'>('rules');
   return (
     <div>
       <PageHeader title="Rewards" subtitle="CPSE coins: one wallet per customer, across every shop. Shops' own points are separate." />
-      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'campaigns', label: 'Coin campaigns' }, { value: 'referrals', label: 'Referrals' }]} />
-      {tab === 'rules' ? <RewardRules /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : tab === 'campaigns' ? (
+      <SubTabs value={tab} onChange={setTab} options={[{ value: 'rules', label: 'Rules & summary' }, { value: 'cities', label: 'Rules by city' }, { value: 'wallets', label: 'Customer wallets' }, { value: 'vouchers', label: 'Brand vouchers' }, { value: 'coupons', label: 'CPSE coupons' }, { value: 'campaigns', label: 'Coin campaigns' }, { value: 'referrals', label: 'Referrals' }, { value: 'analytics', label: 'Analytics' }]} />
+      {tab === 'rules' ? <RewardRules /> : tab === 'cities' ? <CityRules canConfigure={can('rewards.configure')} /> : tab === 'wallets' ? <RewardWallets /> : tab === 'vouchers' ? <RewardVouchers /> : tab === 'coupons' ? <PlatformCoupons can={can} shopTypes={SHOP_TYPE_LABELS} /> : tab === 'campaigns' ? (
         <CoinCampaigns
           queryKey={['admin-coin-campaigns']}
           load={() => adminApi.coinCampaigns()}
@@ -925,7 +931,7 @@ function RewardsPage() {
           shopTypes={SHOP_TYPE_LABELS}
           intro="CPSE campaigns give extra coins at every shop, or the kinds and cities you choose; CPSE pays. Shops' own campaigns are listed too: they give nothing until you approve them (the shop owes CPSE for the coins, and that is not collected automatically yet), and you can switch them off."
         />
-      ) : <Referrals can={can} />}
+      ) : tab === 'analytics' ? <RewardAnalyticsView shopTypes={SHOP_TYPE_LABELS} /> : <Referrals can={can} />}
     </div>
   );
 }

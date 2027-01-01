@@ -167,12 +167,13 @@ export function CheckoutPage() {
       endpoints.checkout.quote({
         storeId,
         fulfilmentMode,
+        paymentMethod,
         ...(needsAddress && addressId ? { addressId } : {}),
         ...(couponCode ? { couponCode } : {}),
         ...(redeemPoints > 0 ? { redeemPoints } : {}),
         ...(redeemCoins > 0 ? { redeemCoins } : {}),
       }),
-    [storeId, fulfilmentMode, needsAddress ? addressId : null, couponCode, redeemPoints, redeemCoins],
+    [storeId, fulfilmentMode, needsAddress ? addressId : null, paymentMethod, couponCode, redeemPoints, redeemCoins],
     { enabled: canQuote },
   );
 

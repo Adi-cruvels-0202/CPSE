@@ -23,6 +23,7 @@ const GROUPS: { title: string; links: { to: string; label: string; hint: string 
       { to: '/inbox', label: 'Inbox', hint: 'Alerts, refunds, messages' },
       { to: '/messages', label: 'Customer messages', hint: 'Questions, requests, support' },
       { to: '/refunds', label: 'Refunds', hint: 'Money owed back on cancelled orders' },
+      { to: '/payouts', label: 'Payouts', hint: 'Online order money sent to your bank' },
     ],
   },
   {

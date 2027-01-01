@@ -56,6 +56,7 @@ import { Route as MerchantShellKhataRouteImport } from './routes/merchant._shell
 import { Route as MerchantShellMessagesRouteImport } from './routes/merchant._shell.messages'
 import { Route as MerchantShellMoreRouteImport } from './routes/merchant._shell.more'
 import { Route as MerchantShellOrdersRouteImport } from './routes/merchant._shell.orders'
+import { Route as MerchantShellPayoutsRouteImport } from './routes/merchant._shell.payouts'
 import { Route as MerchantShellProductsRouteImport } from './routes/merchant._shell.products'
 import { Route as MerchantShellPromotionsRouteImport } from './routes/merchant._shell.promotions'
 import { Route as MerchantShellPurchasesRouteImport } from './routes/merchant._shell.purchases'
@@ -310,6 +311,11 @@ const MerchantShellOrdersRoute = MerchantShellOrdersRouteImport.update({
   path: '/orders',
   getParentRoute: () => MerchantShellRoute,
 } as any)
+const MerchantShellPayoutsRoute = MerchantShellPayoutsRouteImport.update({
+  id: '/payouts',
+  path: '/payouts',
+  getParentRoute: () => MerchantShellRoute,
+} as any)
 const MerchantShellProductsRoute = MerchantShellProductsRouteImport.update({
   id: '/products',
   path: '/products',
@@ -447,6 +453,7 @@ export interface FileRoutesByFullPath {
   '/merchant/messages': typeof MerchantShellMessagesRoute
   '/merchant/more': typeof MerchantShellMoreRoute
   '/merchant/orders': typeof MerchantShellOrdersRoute
+  '/merchant/payouts': typeof MerchantShellPayoutsRoute
   '/merchant/products': typeof MerchantShellProductsRoute
   '/merchant/promotions': typeof MerchantShellPromotionsRoute
   '/merchant/purchases': typeof MerchantShellPurchasesRoute
@@ -512,6 +519,7 @@ export interface FileRoutesByTo {
   '/merchant/messages': typeof MerchantShellMessagesRoute
   '/merchant/more': typeof MerchantShellMoreRoute
   '/merchant/orders': typeof MerchantShellOrdersRoute
+  '/merchant/payouts': typeof MerchantShellPayoutsRoute
   '/merchant/products': typeof MerchantShellProductsRoute
   '/merchant/promotions': typeof MerchantShellPromotionsRoute
   '/merchant/purchases': typeof MerchantShellPurchasesRoute
@@ -578,6 +586,7 @@ export interface FileRoutesById {
   '/merchant/_shell/messages': typeof MerchantShellMessagesRoute
   '/merchant/_shell/more': typeof MerchantShellMoreRoute
   '/merchant/_shell/orders': typeof MerchantShellOrdersRoute
+  '/merchant/_shell/payouts': typeof MerchantShellPayoutsRoute
   '/merchant/_shell/products': typeof MerchantShellProductsRoute
   '/merchant/_shell/promotions': typeof MerchantShellPromotionsRoute
   '/merchant/_shell/purchases': typeof MerchantShellPurchasesRoute
@@ -645,6 +654,7 @@ export interface FileRouteTypes {
     | '/merchant/messages'
     | '/merchant/more'
     | '/merchant/orders'
+    | '/merchant/payouts'
     | '/merchant/products'
     | '/merchant/promotions'
     | '/merchant/purchases'
@@ -710,6 +720,7 @@ export interface FileRouteTypes {
     | '/merchant/messages'
     | '/merchant/more'
     | '/merchant/orders'
+    | '/merchant/payouts'
     | '/merchant/products'
     | '/merchant/promotions'
     | '/merchant/purchases'
@@ -775,6 +786,7 @@ export interface FileRouteTypes {
     | '/merchant/_shell/messages'
     | '/merchant/_shell/more'
     | '/merchant/_shell/orders'
+    | '/merchant/_shell/payouts'
     | '/merchant/_shell/products'
     | '/merchant/_shell/promotions'
     | '/merchant/_shell/purchases'
@@ -1158,6 +1170,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MerchantShellOrdersRouteImport
       parentRoute: typeof MerchantShellRoute
     }
+    '/merchant/_shell/payouts': {
+      id: '/merchant/_shell/payouts'
+      path: '/payouts'
+      fullPath: '/merchant/payouts'
+      preLoaderRoute: typeof MerchantShellPayoutsRouteImport
+      parentRoute: typeof MerchantShellRoute
+    }
     '/merchant/_shell/products': {
       id: '/merchant/_shell/products'
       path: '/products'
@@ -1306,6 +1325,7 @@ interface MerchantShellRouteChildren {
   MerchantShellMessagesRoute: typeof MerchantShellMessagesRoute
   MerchantShellMoreRoute: typeof MerchantShellMoreRoute
   MerchantShellOrdersRoute: typeof MerchantShellOrdersRoute
+  MerchantShellPayoutsRoute: typeof MerchantShellPayoutsRoute
   MerchantShellProductsRoute: typeof MerchantShellProductsRoute
   MerchantShellPromotionsRoute: typeof MerchantShellPromotionsRoute
   MerchantShellPurchasesRoute: typeof MerchantShellPurchasesRoute
@@ -1339,6 +1359,7 @@ const MerchantShellRouteChildren: MerchantShellRouteChildren = {
   MerchantShellMessagesRoute: MerchantShellMessagesRoute,
   MerchantShellMoreRoute: MerchantShellMoreRoute,
   MerchantShellOrdersRoute: MerchantShellOrdersRoute,
+  MerchantShellPayoutsRoute: MerchantShellPayoutsRoute,
   MerchantShellProductsRoute: MerchantShellProductsRoute,
   MerchantShellPromotionsRoute: MerchantShellPromotionsRoute,
   MerchantShellPurchasesRoute: MerchantShellPurchasesRoute,

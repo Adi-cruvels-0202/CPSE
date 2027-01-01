@@ -21,6 +21,7 @@ import { merchantIntelligenceRouter } from '../intelligence/intelligence.routes.
 import { merchantWhatsappRouter } from '../whatsapp/whatsapp.routes.js';
 import { merchantRewardsRouter } from '../rewards/rewards.routes.js';
 import { merchantDeliveryRouter } from '../delivery/delivery.routes.js';
+import { merchantPayoutRouter } from '../payouts/payout.routes.js';
 import * as controller from './merchant.controller.js';
 import { loginSchema } from '../auth/auth.schemas.js';
 import { registerMerchantSchema, updateMerchantSchema } from './merchant.schemas.js';
@@ -76,6 +77,7 @@ merchantRouter.use('/stores', merchantOrderRouter);
 merchantRouter.use('/stores', saleRouter);
 merchantRouter.use('/stores', dashboardRouter);
 merchantRouter.use('/stores', merchantRefundRouter);
+merchantRouter.use('/stores', merchantPayoutRouter);
 merchantRouter.use('/stores', merchantNotificationRouter);
 merchantRouter.use('/stores', merchantKhataRouter);
 merchantRouter.use('/stores', merchantVerificationRouter);

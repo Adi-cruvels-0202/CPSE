@@ -79,8 +79,9 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Seasonal, category and festival campaigns with **budgets** | ✅ | Coin campaigns (`0060`): double/N× and bonus coins, dates, shop types, cities, minimum order, per-customer limit, coin budget. Coupon campaigns (`0061`, `feature/discount-campaigns`): coupons under one rupee budget, checked under a lock as each use is recorded; cancelled orders give it back |
 | Double-coins and region-specific campaigns; merchant-sponsored campaigns | ✅ | `0060`: CPSE campaigns by shop type and city; shops run their own, paid by the shop, after CPSE approves each one (value recorded per grant; collected from shops in Admin → Finance, `0064`) |
 | Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
+| Coin rules per region | ✅ | `0063` (`feature/coin-rules-by-city`): a city (the shop's city) can override base earning and checkout spending limits; Admin → Rewards → Rules by city. Coin value, expiry, bonuses and vouchers stay platform-wide |
 | Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
-| Reward analytics, voucher revenue and cost monitoring | ⚠️ | Liability summary exists; no analytics or margin views |
+| Reward analytics, voucher revenue and cost monitoring | ✅ | `0067` (`feature/reward-analytics`): Admin → Rewards → Analytics for any India date range up to 92 days: coins earned, bonus, campaign, used at shops and for vouchers, expired, refunded; coupon use; by city, shop type and day; every coin and coupon campaign with its budget used and left. Totals only, no customer details. Voucher cost vs value is in Admin → Finance (A1) |
 
 ### §4 Shared platform
 
@@ -187,7 +188,7 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 | ~~Rider incentives and peak-hour pay; configurable max active deliveries~~ | §1.4 | **Built** (`0059`, `feature/rider-incentives`). The weekly payout cycle is built (`0068`); automatic transfers wait on a payout provider | — |
 | ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
 | ~~Financial reconciliation screen~~ | §4.3 | **Built** (`feature/finance-reconciliation`): Admin → Finance, read-only. What shops owe for their own campaigns is recorded and collected (`0064`). Open: a full settlement with shops, and storing the voucher provider's cost | — |
-| Reward analytics and regional config | Phase 3 | After campaigns exist | 4–6 days |
+| ~~Reward analytics and regional config~~ | Phase 3 | **Built**: reward analytics (`0067`, `feature/reward-analytics`) and coin rules per city (`0063`, `feature/coin-rules-by-city`) | — |
 | ~~Monitoring alerts~~ | §4.4 | **Built** (`0065`, `feature/monitoring-alerts`) | — |
 
 **Google Maps:** Phase 1 is about 4–5 days. Phase 2 is about 6–8 days after Google approval. Phase 3 is about 5–7 days, depending on permissions.
@@ -206,7 +207,7 @@ Estimates assume one developer who knows the codebase, including tests and V2 sc
 | Uber Direct approval and city availability | Uber live mode | ⏳ Business |
 | Hubble partner credentials and pricing | Hubble live mode | ⏳ Business |
 | Google: Cloud project, Business Profile API access, multi-merchant eligibility | Google Phase 2 | ⏳ Business + tech |
-| Payout provider (e.g. RazorpayX) | Automated rider payouts | Optional |
+| Payout provider (RazorpayX) | Paying shops their online-order money; automated rider payouts later | Shop payouts are written (`payouts/`, `0070`, Admin → Payouts and the shop's Payouts page) and settle at midnight. A ₹1 payout was accepted by RazorpayX in test mode; its webhook and real money are not tested. The default `mock` moves no money, and payouts start switched off. Commission is 0% for now, with 18% tax on it once it is charged. Open: shops' share of CPSE coupons on cash orders |
 | Rider operations: insurance, safety, pay rates, pilot zones | Own-fleet launch | Operations |
 
 ---

@@ -73,7 +73,7 @@ export const storeSnapshot = (store) => ({
  */
 export async function buildQuote(
   customerId,
-  { storeId, fulfilmentMode, addressId, customerNote, couponCode = null, redeemPoints = null, redeemCoins = null, substitutionPreference = null },
+  { storeId, fulfilmentMode, addressId, customerNote, paymentMethod = null, couponCode = null, redeemPoints = null, redeemCoins = null, substitutionPreference = null },
 ) {
   const { store, cart, lines } = await loadCart(customerId, storeId);
 
@@ -139,6 +139,7 @@ export async function buildQuote(
   // coupon and shop points. Shown on every quote so the screen can offer them.
   const coinCheck = await coinsForCheckout(customerId, store, {
     requestedCoins: redeemCoins ?? 0,
+    paymentMethod,
     itemValuePaise: Math.max(itemSubtotal - benefitDiscount, 0),
     lines: offerPriced.map((line, index) => ({ id: line.id, productId: line.productId, valuePaise: leftAfterBenefits(line, index) })),
     couponApplied: Boolean(benefits?.couponRow),
@@ -322,6 +323,7 @@ export async function quickQuote(customerId, { storeId }) {
     storeId,
     fulfilmentMode,
     addressId: fulfilmentMode === 'delivery' ? addressId : null,
+    paymentMethod,
     substitutionPreference: preferences.preferredSubstitution,
   });
   return {

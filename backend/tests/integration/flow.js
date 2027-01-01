@@ -180,7 +180,8 @@ export async function placeOrder(customer, body, { idempotencyKey = `key-${Date.
     'post',
     '/orders',
     customer.auth,
-    { fulfilmentMode: 'pickup', paymentMethod: 'cash', ...body },
+    // Coins need online payment.
+    { fulfilmentMode: 'pickup', paymentMethod: body.redeemCoins ? 'online' : 'cash', ...body },
     { 'Idempotency-Key': idempotencyKey },
   );
   return response;

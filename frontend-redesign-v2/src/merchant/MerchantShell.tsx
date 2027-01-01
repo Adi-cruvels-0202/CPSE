@@ -35,7 +35,7 @@ import { MerchantAssistant } from "@/merchant/components/common/MerchantAssistan
 import { Link, useLocation, useNavigate } from "@/merchant/router";
 
 const MORE_PATHS = [
-  "/inbox", "/messages", "/refunds", "/purchases", "/batches", "/suggestions", "/catalogue-tools", "/customers",
+  "/inbox", "/messages", "/refunds", "/payouts", "/purchases", "/batches", "/suggestions", "/catalogue-tools", "/customers",
   "/khata", "/promotions", "/announcements", "/analytics", "/automation", "/share", "/verification", "/insights", "/account",
 ];
 

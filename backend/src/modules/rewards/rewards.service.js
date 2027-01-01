@@ -121,6 +121,126 @@ export async function updateSettings(admin, input) {
   return after;
 }
 
+// ── Rules per city (migration 0063) ─────────────────────────────────────────
+// A city is the shop's city, trimmed and lower-cased (as coin campaigns use it).
+// A null value keeps the platform setting.
+
+export const cityKey = (city) => {
+  const key = typeof city === 'string' ? city.trim().toLowerCase() : '';
+  return key || null;
+};
+
+const CITY_COLUMN = {
+  earningEnabled: 'earning_enabled',
+  earnCoinsPer100: 'earn_coins_per_100',
+  minOrderPaiseToEarn: 'min_order_paise_to_earn',
+  maxCoinsPerOrder: 'max_coins_per_order',
+  redemptionEnabled: 'redemption_enabled',
+  maxRedeemPercent: 'max_redeem_percent',
+  minOrderPaiseToRedeem: 'min_order_paise_to_redeem',
+  maxRedeemCoinsPerOrder: 'max_redeem_coins_per_order',
+  maxRedeemPaisePerOrder: 'max_redeem_paise_per_order',
+};
+export const CITY_RULE_FIELDS = Object.keys(CITY_COLUMN);
+
+const toCityRule = (row) => ({
+  city: row.city,
+  ...Object.fromEntries(Object.entries(CITY_COLUMN).map(([key, column]) => [key, row[column] ?? null])),
+  updatedAt: row.updated_at,
+});
+
+async function cityRuleRow(city) {
+  const key = cityKey(city);
+  if (!key) return null;
+  const { data, error } = await supabaseAdmin.from('reward_city_rules').select('*').eq('city', key).maybeSingle();
+  // Before migration 0063 is applied there are no city rules: the platform's apply.
+  if (error && MISSING_TABLE.has(error.code)) {
+    logger.warn('reward_city_rules is missing: apply migration 0063');
+    return null;
+  }
+  fail(error, 'Could not load the coin rules for this city.');
+  return data ?? null;
+}
+
+/** The platform settings with a city's overrides laid over them. */
+export function withCityRule(settings, rule) {
+  if (!rule) return { ...settings, city: null };
+  const merged = { ...settings, city: rule.city };
+  for (const key of CITY_RULE_FIELDS) {
+    if (key === 'earningEnabled') continue;
+    if (rule[key] !== null && rule[key] !== undefined) merged[key] = rule[key];
+  }
+  merged.earningEnabled = rule.earningEnabled ?? true;
+  // A city can stop spending but never start it: the platform switch stays an emergency stop.
+  merged.redemptionEnabled = Boolean(settings.redemptionEnabled) && (rule.redemptionEnabled ?? true);
+  return merged;
+}
+
+/** The coin rules that apply to a shop in `city`. */
+export async function settingsForCity(city) {
+  const [settings, row] = await Promise.all([getSettings(), cityRuleRow(city)]);
+  return withCityRule(settings, row ? toCityRule(row) : null);
+}
+
+/** `GET /admin/rewards/city-rules` — every city's overrides, and the cities shops are in. */
+export async function listCityRules() {
+  const [{ data: rules, error }, { data: stores, error: storeError }] = await Promise.all([
+    supabaseAdmin.from('reward_city_rules').select('*').order('city'),
+    supabaseAdmin.from('stores').select('city').not('city', 'is', null).limit(20000),
+  ]);
+  fail(error, 'Could not load the coin rules by city.');
+  fail(storeError, 'Could not load the shops’ cities.');
+  const counts = new Map();
+  for (const s of stores ?? []) {
+    const key = cityKey(s.city);
+    if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return {
+    rules: (rules ?? []).map((row) => ({ ...toCityRule(row), shops: counts.get(row.city) ?? 0 })),
+    cities: [...counts.entries()].map(([city, shops]) => ({ city, shops })).sort((a, b) => b.shops - a.shops || a.city.localeCompare(b.city)),
+  };
+}
+
+/** `PUT /admin/rewards/city-rules/:city` — set (or clear, with null) a city's overrides. */
+export async function saveCityRule(admin, city, input) {
+  const key = cityKey(city);
+  if (!key) throw unprocessable('INVALID_CITY', 'Name the city.');
+  const before = await cityRuleRow(key);
+  const patch = { city: key, updated_by: admin.id };
+  for (const [field, column] of Object.entries(CITY_COLUMN)) if (input[field] !== undefined) patch[column] = input[field];
+  const { data, error } = await supabaseAdmin.from('reward_city_rules').upsert(patch, { onConflict: 'city' }).select('*').single();
+  if (error?.code === '23514') throw unprocessable('INVALID_REWARD_SETTINGS', 'One of these values is out of range.');
+  fail(error, 'Could not save the coin rules for this city.');
+  const was = before ? toCityRule(before) : null;
+  const now = toCityRule(data);
+  const changed = CITY_RULE_FIELDS.filter((f) => (was?.[f] ?? null) !== now[f]);
+  if (changed.length) {
+    await recordAdminAction(admin, {
+      action: 'reward_settings_changed',
+      targetType: 'settings',
+      targetLabel: `Coin rules for ${key}`,
+      details: { city: key, ...Object.fromEntries(changed.map((f) => [f, { from: was?.[f] ?? null, to: now[f] }])) },
+    });
+  }
+  return { rule: now };
+}
+
+/** `DELETE /admin/rewards/city-rules/:city` — the city goes back to the platform rules. */
+export async function deleteCityRule(admin, city) {
+  const key = cityKey(city);
+  const before = key ? await cityRuleRow(key) : null;
+  if (!before) throw notFound('City rules');
+  const { error } = await supabaseAdmin.from('reward_city_rules').delete().eq('id', before.id);
+  fail(error, 'Could not remove the coin rules for this city.');
+  await recordAdminAction(admin, {
+    action: 'reward_settings_changed',
+    targetType: 'settings',
+    targetLabel: `Coin rules for ${key}`,
+    details: { city: key, removed: toCityRule(before) },
+  });
+  return { removed: true };
+}
+
 // ── Wallets ─────────────────────────────────────────────────────────────────
 
 const EMPTY = { available: 0, pending: 0, reserved: 0, lifetime_earned: 0, lifetime_redeemed: 0, lifetime_expired: 0 };
@@ -272,6 +392,7 @@ export async function coinsForCheckout(customerId, store, options) {
  * "no CPSE coins" (migration 0058). Returns their line ids.
  */
 const MISSING_COLUMN = new Set(['42703', 'PGRST204']);
+const MISSING_TABLE = new Set(['42P01', 'PGRST205']);
 
 async function coinExcludedLineIds(storeId, lines) {
   const productIds = [...new Set(lines.map((line) => line.productId).filter(Boolean))];
@@ -303,10 +424,17 @@ async function coinExcludedLineIds(storeId, lines) {
  * after its share of any coupon and shop points. Coins cap on the lines that
  * may take coins; `itemValuePaise` (all lines) is what the minimum order uses.
  */
-async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, itemValuePaise, lines, couponApplied = false, couponBlocksCoins = false, alreadyUsedCoins = 0 }) {
+async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, paymentMethod = null, itemValuePaise, lines, couponApplied = false, couponBlocksCoins = false, alreadyUsedCoins = 0 }) {
   // Without the lines nothing can be capped correctly: fail loudly (the caller's catch refuses coins).
   if (!Array.isArray(lines)) throw new Error('coinsForCheckout needs the cart lines');
-  const settings = await getSettings();
+  // The shop's city may have its own spending limits (migration 0063).
+  let city = store.city;
+  if (city === undefined) {
+    const { data, error } = await supabaseAdmin.from('stores').select('city').eq('id', store.id).maybeSingle();
+    fail(error, 'Could not load the shop’s city.');
+    city = data?.city ?? null;
+  }
+  const settings = await settingsForCity(city);
   const blockers = [];
   const base = {
     coinValuePaise: settings.coinValuePaise, availableCoins: 0, maxRedeemableCoins: 0, coinsUsed: 0, discountPaise: 0, canUse: false, reason: null,
@@ -328,6 +456,9 @@ async function coinsForCheckoutUnsafe(customerId, store, { requestedCoins = 0, i
   if (store.shop_category && settings.excludedShopCategories.includes(store.shop_category)) {
     return off('shop_type_excluded', `CPSE coins cannot be used at this kind of shop.`);
   }
+  // CPSE pays the shop back for coins through its payout, which cash and khata
+  // orders do not have. Null: not chosen yet.
+  if (paymentMethod && paymentMethod !== 'online') return off('online_only', 'CPSE coins can be used only when you pay online.');
   if (couponApplied && (!settings.coinsStackWithCoupons || couponBlocksCoins)) return off('not_with_coupons', 'CPSE coins cannot be combined with a coupon. Remove one of them.');
   if (itemValuePaise < settings.minOrderPaiseToRedeem) {
     return off('below_min_order', `CPSE coins can be used on orders of ₹${(settings.minOrderPaiseToRedeem / 100).toLocaleString('en-IN')} or more.`);

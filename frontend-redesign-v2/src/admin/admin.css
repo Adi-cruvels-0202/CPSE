@@ -166,3 +166,7 @@
 /* Admin → Finance: the four smaller sections side by side on wide screens, stacked on phones. */
 .admin-finance-grid { display: grid; gap: 1rem; grid-template-columns: 1fr; }
 @media (min-width: 1024px) { .admin-finance-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
+
+/* Reward analytics: a campaign's budget used, as a thin bar. */
+.budget-bar { height: 6px; border-radius: 999px; background: var(--muted); overflow: hidden; margin-bottom: 4px; min-width: 120px; }
+.budget-bar > span { display: block; height: 100%; background: var(--primary); }

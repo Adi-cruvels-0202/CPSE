@@ -31,7 +31,7 @@ const shares = async (id) => Object.fromEntries((await sql(
   'select product_name as name, coin_discount_paise as share from order_items where order_id = $1 and is_active', [id])).map((r) => [r.name, r.share]));
 
 /** 3 × rice 1 kg (₹120) and 1 × dal (₹150), 200 coins (₹40) used, accepted. */
-async function coinOrder({ paymentMethod = 'cash', coins = 200 } = {}) {
+async function coinOrder({ paymentMethod = 'online', coins = 200 } = {}) {
   const admin = await flow.newAdmin();
   expectStatus(await call('put', '/admin/rewards/settings', admin.auth, RULES), 200);
   const shop = await flow.openShop();

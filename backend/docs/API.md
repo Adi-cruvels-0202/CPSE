@@ -292,7 +292,7 @@ product sold without options.
 
 | | |
 |---|---|
-| `POST /checkout/quote` | `{ storeId, fulfilmentMode, addressId?, customerNote? }` → `{ quote }`. Changes nothing. |
+| `POST /checkout/quote` | `{ storeId, fulfilmentMode, addressId?, customerNote?, paymentMethod? }` → `{ quote }`. Changes nothing. `paymentMethod` (`cash`, `online`, `khata`) only decides whether CPSE coins can be used. |
 
 The quote is the single gate every order passes through. It returns the full
 priced breakdown plus:
@@ -971,6 +971,10 @@ key, so a replayed event never credits twice.
 | `GET /me/rewards/ledger` | Bearer, customer. Paged, newest first. `{ entries: [{ id, kind, label, coins, change, pending, availableAfter, pendingAfter, reason, order: { id, orderNumber } \| null, store: { id, name } \| null, availableAt, expiresAt, byAdmin, at }] }`. `change` is the signed effect on the usable balance. |
 | `GET /admin/rewards/settings` | Bearer, admin. `{ settings }` (the fields above plus `isActive`, `excludedShopCategories`). The programme starts **off**. |
 | `PUT /admin/rewards/settings` | Bearer, admin. Any of `{ isActive, earnCoinsPer100 (0–1000), coinValuePaise (1–100000), minOrderPaiseToEarn, maxCoinsPerOrder\|null, firstOrderBonus, milestoneOrders (2–1000)\|null, milestoneBonus, pendingDays (0–90), expiryDays (30–3650)\|null, excludedShopCategories }`. A milestone needs both parts (**422 `INVALID_REWARD_SETTINGS`**). Every change is logged with from/to values. |
+| `GET /admin/rewards/city-rules` | Bearer, admin (`rewards.view`). Coin rules per city (migration 0063) → `{ rules: [{ city, earningEnabled, earnCoinsPer100, minOrderPaiseToEarn, maxCoinsPerOrder, redemptionEnabled, maxRedeemPercent, minOrderPaiseToRedeem, maxRedeemCoinsPerOrder, maxRedeemPaisePerOrder, shops, updatedAt }], cities: [{ city, shops }] }`. A city is the shop's city, trimmed and lower-cased; `null` keeps the platform setting. An order earns, and checkout limits coins, by the rules of its shop's city. Coin value, pending/expiry days, excluded shop types, bonuses, referrals and vouchers stay platform-wide. |
+| `PUT /admin/rewards/city-rules` | Bearer, admin (`rewards.configure`). `{ city }` plus any of the fields above (each a value or `null` to use the platform setting) → `{ rule }`. Creates the city's row if needed. Out of range → **422**. Logged with from/to values. |
+| `DELETE /admin/rewards/city-rules?city=` | Bearer, admin (`rewards.configure`). The city goes back to the platform rules → `{ removed: true }`; no rules for it → **404**. Logged. |
+| `GET /admin/rewards/analytics` | Bearer, admin (`rewards.view`). `?from=YYYY-MM-DD&to=YYYY-MM-DD` (India dates, at most 92 days; otherwise **422**). Reward analytics (migration 0067) → `{ from, to, coinValuePaise, totals: { earned, bonus, campaign, usedAtShops, returnedAtShops, usedForVouchers, returnedForVouchers, reversed, expired, adjustedIn, adjustedOut, ordersEarning, ordersWithCoins, coinDiscountPaise, coinDiscountPlatformPaise, coinDiscountMerchantPaise, voucherValuePaise, couponUses, couponUsesReversed, couponDiscountPaise, couponWaivedDeliveryPaise }, byCity: [place], byShopType: [place], byDay: [{ day, given, used, expired }], coinCampaigns: [{ id, name, kind, fundedBy, storeName, startsAt, endsAt, isActive, approved, givenCoins, givenValuePaise, takenBackCoins, customers, orders, budgetCoins, spentCoins, leftCoins }], couponCampaigns: [{ id, name, fundedBy, storeName, startsAt, endsAt, isActive, uses, givenPaise, budgetPaise, spentPaise, leftPaise }], coupons: [top 20 by amount given] }`. A place: `{ key, earned, bonus, campaign, used, reversed, ordersEarning, ordersWithCoins, coinDiscountPaise, couponUses, couponDiscountPaise, couponWaivedDeliveryPaise }`, keyed by the shop's city (lower-cased) or shop type. Ledger rows count on the day they were written; rows with no shop (referral bonus, vouchers, expiry, adjustments) are only in the totals. Coin discount money comes from the funding records of orders not called off; voucher value is face value of orders not failed; coupons count uses still applied. Campaigns are those whose dates overlap the period or that gave coins in it, with their whole budget (coupon campaigns: the counter checkout enforces). Totals only, no customer details. |
 | `GET /admin/rewards/campaigns` | Bearer, admin (`rewards.view`). `?scope=cpse|shops|all&state=running|upcoming|paused|awaiting_approval|ended|all`. Coin campaigns (migration 0060) → `{ campaigns: [campaign], ready }`; `ready: false` until 0060 is run. A campaign: `{ id, name, description, kind ('multiplier' | 'bonus'), multiplier, bonusCoins, minOrderPaise, shopCategories, cities, store: { id, name } | null, fundedBy ('cpse' | 'shop'), budgetCoins, maxPerCustomer, startsAt, endsAt, isActive, approved, state ('upcoming' | 'running' | 'paused' | 'awaiting_approval' | 'ended'), spent: { coins, remainingCoins, valuePaise, customers, orders }, createdAt }`. `spent.coins` is coins given less those refunds took back; `spent.valuePaise` is what they were worth when given (owed by the shop for a shop campaign). |
 | `POST /admin/rewards/campaigns` | Bearer, admin (`rewards.configure`). A CPSE campaign, paid by CPSE. Required `name, kind, budgetCoins, startsAt, endsAt` (ISO with offset; start not in the past, at most a year long); `multiplier` (1.1–5, the normal coins × this; the extra part is given) for `multiplier`, `bonusCoins` (1–100,000 per order) for `bonus`; optional `description, minOrderPaise, maxPerCustomer, shopCategories, cities` (null = all). Coins go to completed orders **placed** while it runs (and before any switch-off), through the coin ledger (return window, expiry and refund reversal as normal), until the budget is used: the last order gets what is left. Campaigns stack, and campaign coins are not limited by the programme's per-order maximum (each campaign has its own budget). The per-customer limit counts every grant, refunded or not. Expired coins still count as spent. Needs CPSE coins on. **422 `INVALID_CAMPAIGN`**; **409** before migration 0060. Logged. → 201 `{ campaign }`. |
 | `PATCH /admin/rewards/campaigns/:campaignId` | Bearer, admin (`rewards.configure`). Any create field plus `isActive`, and `approved` for a shop's campaign. Once started, only `name, description, endsAt, budgetCoins, isActive` can change (**409** otherwise); the budget cannot go below what was given (**422**); an ended campaign cannot change (**409**). A shop's campaign: only `approved` and `isActive` (**409** otherwise); it gives nothing until approved, and a shop cannot switch back on one CPSE switched off. Logged. → `{ campaign }`. |
@@ -989,8 +993,11 @@ shop) take `redeemCoins`. Every quote carries `coins: { availableCoins,
 maxRedeemableCoins, coinValuePaise, coinsUsed, discountPaise, canUse, reason,
 excludedItemIds, eligibleValuePaise }`
 (`reason`: `programme_off`, `suspended`, `shop_not_participating`,
-`shop_type_excluded`, `not_with_coupons`, `below_min_order`, `items_excluded`,
-`no_coins`, `below_min_redeem`, `unavailable`). **Items that can't take coins
+`shop_type_excluded`, `online_only`, `not_with_coupons`, `below_min_order`, `items_excluded`,
+`no_coins`, `below_min_redeem`, `unavailable`). **Coins need
+online payment:** with `paymentMethod` `cash` or `khata` the reason is
+`online_only`, and asking for coins is refused with **422 `COINS_UNAVAILABLE`**.
+**Items that can't take coins
 (migration 0058):** a line whose product, or the product's category, has
 `coinsExcluded` is listed in `excludedItemIds`; `eligibleValuePaise` is what the
 other lines have left after any coupon and points, and `maxRedeemPercent` applies
@@ -1581,3 +1588,44 @@ not been applied yet, so nothing is recorded.
 | `GET /admin/alerts/summary` | Bearer, admin (`alerts.view`). `{ open, unseen, latest: { id, title } \| null, ready }`. `unseen`: open and not acknowledged. |
 | `POST /admin/alerts/:alertId/acknowledge` | Bearer, admin (`alerts.manage`). `{}` → `{ alert }`. It stays open until it recovers. Already closed: **409**. Logged. |
 | `POST /admin/alerts/:alertId/close` | Bearer, admin (`alerts.manage`). `{ reason }` → `{ alert }`. Starts the count again. Already closed: **409**. Logged. |
+
+### Shop payouts (migration 0070)
+
+Customers pay CPSE online; CPSE owes each shop its share of a completed order
+and sends it to the shop's account through a payout partner (`PAYOUT_PROVIDER`:
+`mock` moves no money, `razorpayx` is RazorpayX). A background job counts
+finished orders, sends each shop's money at midnight (India), and follows every transfer to its
+end. Payouts are **off** until an admin switches them on, and only orders
+completed after the first switch-on are counted. Cash and khata orders are not
+part of this.
+
+An order's share = goods paid for by the customer (tax included) + the discounts
+CPSE pays for + the delivery fee when the shop delivered − CPSE's commission − the tax on it.
+It is due at the first midnight after the order was completed, plus `holdDays`.
+Commission is on the goods before tax and delivery, after the shop's own
+discounts. All amounts are paise. `testMode: true` means pretend money: test and
+real balances never mix. `ready: false` (or **409 `NOT_READY`** on a change)
+means the migration has not been applied yet.
+
+Bank account numbers go to the payout partner and are never stored or returned.
+
+| | |
+|---|---|
+| `POST /payouts/webhook/razorpayx` | **public**, signature-authenticated: `X-Razorpay-Signature` = HMAC-SHA256 of the raw body with `RAZORPAYX_WEBHOOK_SECRET`. The event only names a payout; its state is then read from RazorpayX. **404** while the secret is not set. |
+| `GET /merchant/stores/:storeId/payouts/summary` | Bearer, merchant, own store. `{ ready, testMode, balance: { owedPaise, availablePaise, heldPaise, onTheWayPaise }, account, pendingAccount, rejectedAccount, terms: { isEnabled, holdDays, minPayoutPaise, commissionBps, commissionTaxBps, isPaused, pauseReason } }`. An account is `{ id, kind: bank\|upi, holderName, masked, ifsc, status, rejectReason, addedAt, decidedAt }` or null. |
+| `GET /merchant/stores/:storeId/payouts` | Bearer, merchant, own store. Paged (max 50), newest first. `{ payouts: [{ id, amountPaise, status: queued\|processing\|paid\|failed\|reversed, statusLabel, account: { kind, masked }, bankReference, failureReason, createdAt, paidAt }] }`. |
+| `GET /merchant/stores/:storeId/payouts/statement` | Bearer, merchant, own store. Paged (max 100), newest first. `{ lines: [{ id, kind: order_sale\|platform_discount\|delivery_fee\|commission\|commission_tax\|adjustment\|payout\|payout_returned, label, amountPaise, balanceAfterPaise, order: { id, orderNumber } \| null, payoutId, note, availableAt, at }] }`. |
+| `PUT /merchant/stores/:storeId/payouts/account` | Bearer, merchant, own store. `{ kind: 'bank', holderName, accountNumber, ifsc }` or `{ kind: 'upi', holderName, vpa }` → the summary. An admin approves it before it is used; the approved one stays in use until then. **422 `ACCOUNT_REFUSED`**, **503 `PAYOUT_PARTNER_UNAVAILABLE`**. |
+| `GET /admin/payouts/overview` | Bearer, admin (`payouts.manage`, as for all below). `{ ready, testMode, provider, settings: { isEnabled, startsAt, commissionBps, commissionTaxBps, holdDays, minPayoutPaise }, totals: { owedPaise, overpaidPaise, onTheWayPaise, paid30DaysPaise, commission30DaysPaise, commissionTax30DaysPaise, accountsWaiting, needsAttention, heldOrders } }`. |
+| `PUT /admin/payouts/settings` | `{ isEnabled, commissionBps (0–5000, 250 = 2.5%), commissionTaxBps (0–5000), holdDays (0–30), minPayoutPaise }` → the overview. Applies to orders counted from now on. Logged. |
+| `GET /admin/payouts` | `?status=`, paged (max 50). Every shop's payouts, with `store`, `source: system\|admin`, `attempts`, `partnerStatus`, `partnerReference`, `reviewNote`. |
+| `GET /admin/payouts/holds` | Paged (max 50), oldest first. Finished orders whose share could not be worked out; each is tried again every 6 hours. `{ holds: [{ order: { id, orderNumber, totalPaise }, store, why, tries, lastTriedAt, since }] }`. |
+| `POST /admin/payouts/holds/:orderId/settle` | `{ note }` → the overview. Dealt with by hand: never counted by the job again. What is owed for it is added as a correction. Logged. |
+| `GET /admin/payouts/shops` | `?filter=all\|attention\|approve\|due\|no_account\|paused&search=`, paged (max 50). `{ shops: [{ store, owedPaise, availablePaise, onTheWayPaise, account, accountWaiting, isPaused, commissionBps, lastPayout, needsAttention }] }`. |
+| `GET /admin/payouts/shops/:storeId` | One shop: balance, accounts, `verifiedNames`, `accountHistory`, `terms`, `payNowPaise`, last 10 `payouts`, last 30 `lines`. |
+| `PUT /admin/payouts/shops/:storeId/terms` | `{ commissionBps: number \| null, isPaused, reason }` → the shop. `null` uses the platform's commission. Logged. |
+| `POST /admin/payouts/shops/:storeId/pay` | `{ amountPaise }` → the shop. Pays now, or again after a failed payout. The amount must be the one on screen: **409 `AMOUNT_CHANGED`** otherwise, and nothing is sent. Logged. |
+| `POST /admin/payouts/shops/:storeId/adjustments` | `{ amountPaise (signed), note, key }` → the shop. A correction line; the same `key` again changes nothing. Logged. |
+| `POST /admin/payouts/accounts/:accountId/approve` | `{}` → the shop. Already decided or replaced: **409**. Logged. |
+| `POST /admin/payouts/accounts/:accountId/reject` | `{ reason }` → the shop. Logged; the shop is told why. |
+| `POST /admin/payouts/:payoutId/reviewed` | `{ wasPaid, note }` → the shop. For a payout the partner contradicted itself about. `wasPaid: true` marks it paid and takes the returned money off the balance again; `false` leaves it returned. Until then nothing more is paid to the shop. Logged. |

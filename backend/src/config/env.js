@@ -37,6 +37,16 @@ const envSchema = z.object({
   // production unless this says it is on purpose.
   RAZORPAY_ALLOW_TEST_KEYS: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   RAZORPAY_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
+  // Paying shops (migration 0070). 'mock' moves no money and only ever touches
+  // test balances. 'razorpayx' uses the Razorpay keys above unless it has its own.
+  PAYOUT_PROVIDER: z.enum(['mock', 'razorpayx']).default('mock'),
+  RAZORPAYX_KEY_ID: z.string().trim().regex(/^rzp_(test|live)_\w+$/, 'Starts with rzp_test_ or rzp_live_.').optional(),
+  RAZORPAYX_KEY_SECRET: z.string().trim().min(8).optional(),
+  // The account payouts are drawn from (RazorpayX → Banking → Customer Identifier).
+  RAZORPAYX_ACCOUNT_NUMBER: z.string().trim().regex(/^[A-Za-z0-9]{5,35}$/, 'Letters and digits only.').optional(),
+  RAZORPAYX_WEBHOOK_SECRET: z.string().trim().min(16).optional(),
+  // How the MOCK answers: 'pay' (accepted, then paid when checked) or 'fail'.
+  PAYOUT_MOCK_MODE: z.enum(['pay', 'fail']).default('pay'),
   // Signs and verifies payment webhooks. Must match what the gateway holds.
   PAYMENT_WEBHOOK_SECRET: z.string().min(16).default('dev-only-webhook-secret-change-me'),
   PAYMENT_MOCK_CHECKOUT_URL: z.string().url().default('http://localhost:4000/mock-payment'),
@@ -207,6 +217,16 @@ export function loadEnv(source = process.env) {
 
   if (value.PAYMENT_PROVIDER === 'razorpay' && value.NODE_ENV === 'production' && value.RAZORPAY_KEY_ID.startsWith('rzp_test_') && !value.RAZORPAY_ALLOW_TEST_KEYS) {
     throw new Error('Invalid environment configuration:\n  - RAZORPAY_KEY_ID: a test key takes no money. Use a live key, or set RAZORPAY_ALLOW_TEST_KEYS=true while testing.');
+  }
+
+  // Real transfers need the account, and the webhook that says how each one ended.
+  if (value.PAYOUT_PROVIDER === 'razorpayx') {
+    const absent = ['RAZORPAYX_ACCOUNT_NUMBER', 'RAZORPAYX_WEBHOOK_SECRET'].filter((key) => !value[key]);
+    if (Boolean(value.RAZORPAYX_KEY_ID) !== Boolean(value.RAZORPAYX_KEY_SECRET)) absent.push('RAZORPAYX_KEY_ID and RAZORPAYX_KEY_SECRET together');
+    if (!value.RAZORPAYX_KEY_ID && !(value.RAZORPAY_KEY_ID && value.RAZORPAY_KEY_SECRET)) absent.push('RAZORPAYX_KEY_ID (or RAZORPAY_KEY_ID)');
+    if (absent.length) {
+      throw new Error(`Invalid environment configuration:\n${absent.map((key) => `  - ${key}: required when PAYOUT_PROVIDER=razorpayx`).join('\n')}`);
+    }
   }
 
   // Meta needs all four to send and to trust the webhook; a half-configured

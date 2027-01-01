@@ -613,3 +613,35 @@ export const whatsappApi = {
   update: (body: { notifyOrders?: boolean; activeStoreId?: string }) => api.patch<{ whatsapp: WhatsappStatus }>('/merchant/whatsapp', body),
   unlink: () => api.delete<{ whatsapp: WhatsappStatus }>('/merchant/whatsapp/link'),
 };
+
+// ── Shop payouts (backend /merchant/stores/:id/payouts, migration 0070) ─────
+
+export type PayoutStatus = 'queued' | 'processing' | 'paid' | 'failed' | 'reversed';
+export interface PayoutAccount {
+  id: string; kind: 'bank' | 'upi'; holderName: string; masked: string; ifsc: string | null;
+  status: 'pending' | 'approved' | 'rejected' | 'replaced'; rejectReason: string | null; addedAt: string; decidedAt: string | null;
+}
+export type PayoutAccountInput =
+  | { kind: 'bank'; holderName: string; accountNumber: string; ifsc: string }
+  | { kind: 'upi'; holderName: string; vpa: string };
+export interface PayoutBalance { owedPaise: number; availablePaise: number; heldPaise: number; onTheWayPaise: number }
+export interface PayoutSummary {
+  ready: true; testMode: boolean; balance: PayoutBalance;
+  account: PayoutAccount | null; pendingAccount: PayoutAccount | null; rejectedAccount: PayoutAccount | null;
+  terms: { isEnabled: boolean; holdDays: number; minPayoutPaise: number; commissionBps: number; commissionTaxBps: number; isPaused: boolean; pauseReason: string | null };
+}
+export interface ShopPayout {
+  id: string; amountPaise: number; status: PayoutStatus; statusLabel: string; account: { kind: 'bank' | 'upi'; masked: string } | null;
+  bankReference: string | null; failureReason: string | null; createdAt: string; paidAt: string | null;
+}
+export interface PayableLine {
+  id: string; kind: string; label: string; amountPaise: number; balanceAfterPaise: number;
+  order: { id: string; orderNumber: string | null } | null; payoutId: string | null; note: string | null; availableAt: string; at: string;
+}
+
+export const payoutApi = {
+  summary: (storeId: string) => api.get<PayoutSummary | { ready: false }>(`${store(storeId)}/payouts/summary`),
+  list: (storeId: string, page: number) => api.page<{ payouts: ShopPayout[] }>(`${store(storeId)}/payouts`, { page }),
+  statement: (storeId: string, page: number) => api.page<{ lines: PayableLine[] }>(`${store(storeId)}/payouts/statement`, { page }),
+  saveAccount: (storeId: string, body: PayoutAccountInput) => api.put<PayoutSummary>(`${store(storeId)}/payouts/account`, body),
+};

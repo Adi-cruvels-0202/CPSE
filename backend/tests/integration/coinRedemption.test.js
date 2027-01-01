@@ -80,6 +80,27 @@ describe('the quote', () => {
   });
 });
 
+describe('coins need online payment', () => {
+  it.each(['cash', 'khata'])('%s: the quote says why, and the order is refused without touching the wallet', async (paymentMethod) => {
+    const ctx = await setup();
+    await cart(ctx, 5);
+    const plain = await quote(ctx, { paymentMethod });
+    expect(plain.coins).toMatchObject({ availableCoins: 200, canUse: false, maxRedeemableCoins: 0, reason: 'online_only' });
+    expect(plain.canPlaceOrder).toBe(true); // without coins nothing is in the way
+    expect((await quote(ctx, { paymentMethod, redeemCoins: 100 })).blockers.map((b) => b.code)).toEqual(['COINS_UNAVAILABLE']);
+    const refused = await flow.placeOrder(ctx.customer, { storeId: ctx.shop.store.id, paymentMethod, redeemCoins: 100 });
+    expect(refused.status).toBe(422);
+    expect(await sql('select id from orders')).toEqual([]);
+    expect((await wallet(ctx.customer)).available).toBe(200);
+  });
+
+  it('online: they can be used', async () => {
+    const ctx = await setup();
+    await cart(ctx, 5);
+    expect((await quote(ctx, { paymentMethod: 'online', redeemCoins: 100 })).coins).toMatchObject({ canUse: true, coinsUsed: 100, discountPaise: 2000 });
+  });
+});
+
 describe('placing the order', () => {
   it('takes the coins with the order, records who pays, and shows it to both sides', async () => {
     const ctx = await setup();

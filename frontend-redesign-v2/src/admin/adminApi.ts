@@ -1,5 +1,13 @@
 import { API_BASE, ApiError, type Meta } from "@/merchant/api/client";
-import type { Conversation, Verification } from "@/merchant/api/ops";
+import type {
+  Conversation,
+  PayableLine,
+  PayoutAccount,
+  PayoutBalance,
+  PayoutStatus,
+  ShopPayout,
+  Verification,
+} from "@/merchant/api/ops";
 
 /**
  * The platform admin console (backend /admin). An admin is not a shop
@@ -10,6 +18,73 @@ import type { Conversation, Verification } from "@/merchant/api/ops";
  */
 
 const KEY = "cpse.admin.session";
+
+/** Shop payouts (migration 0070). */
+export interface PayoutSettings {
+  isEnabled: boolean;
+  startsAt: string | null;
+  commissionBps: number;
+  commissionTaxBps: number;
+  holdDays: number;
+  minPayoutPaise: number;
+}
+export interface PayoutOverview {
+  ready: true;
+  testMode: boolean;
+  provider: string;
+  settings: PayoutSettings;
+  totals: {
+    owedPaise: number;
+    overpaidPaise: number;
+    onTheWayPaise: number;
+    paid30DaysPaise: number;
+    commission30DaysPaise: number;
+    commissionTax30DaysPaise: number;
+    accountsWaiting: number;
+    needsAttention: number;
+    heldOrders: number;
+  };
+}
+export interface PayoutHold {
+  order: { id: string; orderNumber: string | null; totalPaise: number | null };
+  store: { id: string; name: string | null };
+  why: string;
+  tries: number;
+  since: string;
+}
+export interface PayoutShopRow {
+  store: { id: string; name: string; city: string | null };
+  owedPaise: number;
+  availablePaise: number;
+  onTheWayPaise: number;
+  account: string | null;
+  accountWaiting: boolean;
+  isPaused: boolean;
+  commissionBps: number | null;
+  lastPayout: { status: PayoutStatus; statusLabel: string; at: string } | null;
+  needsAttention: boolean;
+}
+export interface AdminPayoutShop {
+  store: { id: string; name: string; city: string | null };
+  testMode: boolean;
+  balance: PayoutBalance;
+  account: PayoutAccount | null;
+  pendingAccount: PayoutAccount | null;
+  verifiedNames: { legalName: string | null; ownerName: string | null };
+  terms: {
+    commissionBps: number | null;
+    platformCommissionBps: number;
+    isPaused: boolean;
+    pauseReason: string | null;
+  };
+  payNowPaise: number;
+  payouts: (ShopPayout & {
+    source: "system" | "admin";
+    partnerReference: string | null;
+    reviewNote: string | null;
+  })[];
+  lines: PayableLine[];
+}
 
 export interface AdminSession { accessToken: string; refreshToken: string }
 
@@ -177,6 +252,13 @@ export interface RewardSettings {
   vouchersEnabled: boolean; maxVouchersPerDay: number | null;
   referralEnabled: boolean; referrerBonus: number; refereeBonus: number; referralMinOrderPaise: number; maxReferralsPerCustomer: number | null;
 }
+/** Coin rules for one city (migration 0063); null = the platform setting. */
+export interface CityRuleFields {
+  earningEnabled: boolean | null; earnCoinsPer100: number | null; minOrderPaiseToEarn: number | null; maxCoinsPerOrder: number | null;
+  redemptionEnabled: boolean | null; maxRedeemPercent: number | null; minOrderPaiseToRedeem: number | null;
+  maxRedeemCoinsPerOrder: number | null; maxRedeemPaisePerOrder: number | null;
+}
+export interface CityRule extends CityRuleFields { city: string; shops: number; updatedAt: string }
 export interface PlatformCoupon {
   id: string; code: string; title: string; description: string | null; discountType: 'percent' | 'flat' | 'free_delivery';
   percentOff: number | null; amountOffPaise: number | null; maxDiscountPaise: number | null; minOrderPaise: number;
@@ -365,10 +447,16 @@ export const adminApi = {
   reply: (id: string, body: string, resolve = false) => post<{ conversation: Conversation }>(`/admin/support/${id}/messages`, { body, resolve }),
   rewardSettings: () => get<{ settings: RewardSettings }>("/admin/rewards/settings"),
   saveRewardSettings: (body: Partial<Omit<RewardSettings, "updatedAt">>) => put<{ settings: RewardSettings }>("/admin/rewards/settings", body),
+  cityRules: () => get<{ rules: CityRule[]; cities: { city: string; shops: number }[] }>("/admin/rewards/city-rules"),
+  saveCityRule: (city: string, body: Partial<CityRuleFields>) =>
+    put<{ rule: CityRule }>("/admin/rewards/city-rules", { city, ...body }),
+  removeCityRule: (city: string) => del<{ removed: true }>(`/admin/rewards/city-rules?city=${encodeURIComponent(city)}`),
   coinCampaigns: () => get<{ campaigns: CoinCampaign[]; ready: boolean }>("/admin/rewards/campaigns"),
   createCoinCampaign: (body: Record<string, unknown>) => post<{ campaign: CoinCampaign }>("/admin/rewards/campaigns", body),
   updateCoinCampaign: (id: string, body: Record<string, unknown>) => patch<{ campaign: CoinCampaign }>(`/admin/rewards/campaigns/${id}`, body),
   rewardSummary: () => get<{ summary: RewardSummary }>("/admin/rewards/summary"),
+  rewardAnalytics: (from: string, to: string) =>
+    get<RewardAnalytics>(`/admin/rewards/analytics?from=${from}&to=${to}`),
   rewardWallets: (params: { search?: string; page?: number }) => send<{ wallets: { customer: RewardPerson; wallet: RewardWallet }[] }>({ method: "get", url: "/admin/rewards/wallets", params }),
   rewardWallet: (customerId: string, page = 1) => send<{ customer: RewardPerson; wallet: RewardWallet; entries: RewardEntry[] }>({ method: "get", url: `/admin/rewards/wallets/${customerId}`, params: { page } }),
   adjustCoins: (customerId: string, body: { coins: number; reason: string; idempotencyKey: string }) =>
@@ -423,6 +511,30 @@ export const adminApi = {
   riderDocumentUrl: (riderId: string, documentId: string) => get<{ url: string; expiresInSeconds: number }>(`/admin/riders/${riderId}/documents/${documentId}/url`),
   decideRider: (riderId: string, decision: 'approve' | 'reject' | 'suspend' | 'reinstate', reason?: string) =>
     post<AdminRiderDetail>(`/admin/riders/${riderId}/${decision}`, reason ? { reason } : {}),
+  payoutOverview: () => get<PayoutOverview | { ready: false }>("/admin/payouts/overview"),
+  savePayoutSettings: (body: Omit<PayoutSettings, "startsAt">) =>
+    put<PayoutOverview>("/admin/payouts/settings", body),
+  payoutShops: (params: { filter: string; search?: string; page: number }) =>
+    send<{ shops: PayoutShopRow[] }>({ method: "get", url: "/admin/payouts/shops", params }),
+  payoutShop: (storeId: string) => get<AdminPayoutShop>(`/admin/payouts/shops/${storeId}`),
+  savePayoutTerms: (
+    storeId: string,
+    body: { commissionBps: number | null; isPaused: boolean; reason: string },
+  ) => put<AdminPayoutShop>(`/admin/payouts/shops/${storeId}/terms`, body),
+  payShop: (storeId: string, amountPaise: number) =>
+    post<AdminPayoutShop>(`/admin/payouts/shops/${storeId}/pay`, { amountPaise }),
+  adjustPayable: (storeId: string, body: { amountPaise: number; note: string; key: string }) =>
+    post<AdminPayoutShop>(`/admin/payouts/shops/${storeId}/adjustments`, body),
+  approvePayoutAccount: (accountId: string) =>
+    post<AdminPayoutShop>(`/admin/payouts/accounts/${accountId}/approve`, {}),
+  rejectPayoutAccount: (accountId: string, reason: string) =>
+    post<AdminPayoutShop>(`/admin/payouts/accounts/${accountId}/reject`, { reason }),
+  reviewPayout: (payoutId: string, body: { wasPaid: boolean; note: string }) =>
+    post<AdminPayoutShop>(`/admin/payouts/${payoutId}/reviewed`, body),
+  payoutHolds: (page: number) =>
+    send<{ holds: PayoutHold[] }>({ method: "get", url: "/admin/payouts/holds", params: { page } }),
+  settlePayoutHold: (orderId: string, note: string) =>
+    post<PayoutOverview>(`/admin/payouts/holds/${orderId}/settle`, { note }),
   /** Weekly rider pay (migration 0068). `week` is any date in the week; none = the last finished one. */
   riderStatements: (params: { week?: string; page?: number }) =>
     send<{
@@ -518,4 +630,94 @@ export interface ShopCampaignSettlementInput {
   reference?: string;
   note?: string;
   idempotencyKey: string;
+}
+/** `GET /admin/rewards/analytics` (migration 0067). Coins are counts; money is paise. */
+export interface RewardAnalyticsPlace {
+  key: string;
+  earned: number;
+  bonus: number;
+  campaign: number;
+  used: number;
+  reversed: number;
+  ordersEarning: number;
+  ordersWithCoins: number;
+  coinDiscountPaise: number;
+  couponUses: number;
+  couponDiscountPaise: number;
+  couponWaivedDeliveryPaise: number;
+}
+export interface RewardAnalytics {
+  from: string;
+  to: string;
+  coinValuePaise: number;
+  totals: {
+    earned: number;
+    bonus: number;
+    campaign: number;
+    usedAtShops: number;
+    returnedAtShops: number;
+    usedForVouchers: number;
+    returnedForVouchers: number;
+    reversed: number;
+    expired: number;
+    adjustedIn: number;
+    adjustedOut: number;
+    ordersEarning: number;
+    ordersWithCoins: number;
+    coinDiscountPaise: number;
+    coinDiscountPlatformPaise: number;
+    coinDiscountMerchantPaise: number;
+    voucherValuePaise: number;
+    couponUses: number;
+    couponUsesReversed: number;
+    couponDiscountPaise: number;
+    couponWaivedDeliveryPaise: number;
+  };
+  byCity: RewardAnalyticsPlace[];
+  byShopType: RewardAnalyticsPlace[];
+  byDay: { day: string; given: number; used: number; expired: number }[];
+  coinCampaigns: {
+    id: string;
+    name: string;
+    kind: "multiplier" | "bonus";
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    startsAt: string;
+    endsAt: string;
+    isActive: boolean;
+    approved: boolean;
+    givenCoins: number;
+    givenValuePaise: number;
+    takenBackCoins: number;
+    customers: number;
+    orders: number;
+    budgetCoins: number;
+    spentCoins: number;
+    leftCoins: number;
+  }[];
+  couponCampaigns: {
+    id: string;
+    name: string;
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    startsAt: string;
+    endsAt: string;
+    isActive: boolean;
+    uses: number;
+    givenPaise: number;
+    budgetPaise: number;
+    spentPaise: number;
+    leftPaise: number;
+  }[];
+  coupons: {
+    id: string;
+    code: string;
+    title: string;
+    fundedBy: "cpse" | "shop";
+    storeName: string | null;
+    uses: number;
+    reversedUses: number;
+    discountPaise: number;
+    waivedDeliveryPaise: number;
+  }[];
 }

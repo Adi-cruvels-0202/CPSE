@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ShopCampaignBalances } from "@/admin/ShopCampaignBalances";
@@ -92,6 +92,35 @@ describe("Admin → Finance → what shops owe", () => {
       reference: "UTR123",
       idempotencyKey: expect.any(String),
     });
+  });
+
+  it("retries with the same key after a failed attempt, even after cancel and reopen", async () => {
+    const settle = vi
+      .spyOn(adminApi, "settleShopCampaigns")
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValue({ ...statement, settlementId: "x" });
+    show(true);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Sharma Kirana" }));
+    await screen.findByText("Shop week");
+    const writeOff = async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: "Write off" })[0]);
+      const form = await screen.findByRole("form", { name: "Write off" });
+      fireEvent.change(within(form).getByRole("textbox", { name: "Why" }), {
+        target: { value: "Goodwill" },
+      });
+      fireEvent.click(within(form).getByRole("button", { name: "Write off" }));
+    };
+    await writeOff();
+    await waitFor(() => expect(settle).toHaveBeenCalledTimes(1));
+    fireEvent.click(
+      within(screen.getByRole("form", { name: "Write off" })).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    await writeOff();
+    await waitFor(() => expect(settle).toHaveBeenCalledTimes(2));
+    const [first, second] = settle.mock.calls.map((c) => c[1].idempotencyKey);
+    expect(second).toBe(first);
   });
 
   it("corrects an entry, never by more than is left of it", async () => {

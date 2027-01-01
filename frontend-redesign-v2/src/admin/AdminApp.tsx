@@ -891,12 +891,12 @@ const SHOP_TYPE_LABELS: Record<string, string> = {
   general: 'General store', other: 'Other',
 };
 
-/** Rules for earning CPSE coins, what is outstanding, and every customer's wallet. */
 function FinanceRoute() {
   const can = useCan();
   return <FinancePage canRecord={can('payouts.manage')} />;
 }
 
+/** Rules for earning CPSE coins, what is outstanding, and every customer's wallet. */
 function DeliveryRoute() {
   const can = useCan();
   return <DeliveryPage can={can} />;

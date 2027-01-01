@@ -34,6 +34,10 @@
 -- is used once per shop. Rows are never changed or deleted.
 --
 -- Re-runnable.
+--
+-- Not linked to shop payouts (0070): a collection recorded here is money the
+-- shop paid outside the app. Taking the same amount out of a payout with a
+-- payable adjustment as well would collect it twice.
 
 -- New references to stores and the admin_actions swap take locks on busy
 -- tables: give up rather than queue their writers.

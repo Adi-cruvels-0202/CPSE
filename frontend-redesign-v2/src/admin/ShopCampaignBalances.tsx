@@ -48,7 +48,7 @@ const COPY: Record<
     title: "Record a collection",
     button: "Record collection",
     done: "Collection recorded.",
-    hint: "Record money the shop has already paid CPSE. This moves no money.",
+    hint: "Record money the shop has already paid CPSE (UPI, bank transfer). This moves no money. Don't take it out of a shop payout as well: that would collect it twice.",
     limit: "The shop owes",
   },
   waived: {
@@ -77,11 +77,14 @@ const COPY: Record<
 function SettleForm({
   shop,
   spec,
+  idempotencyKey: key,
   onDone,
 }: {
   shop: ShopCampaignBalance;
   spec: FormSpec;
-  onDone: () => void;
+  /** Kept by the statement until it succeeds, so a retry after a lost reply records it once. */
+  idempotencyKey: string;
+  onDone: (saved: boolean) => void;
 }) {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -90,8 +93,6 @@ function SettleForm({
   const [amount, setAmount] = useState((maxPaise / 100).toFixed(2));
   const [reference, setReference] = useState("");
   const [note, setNote] = useState("");
-  // One key per form: a double click or a retry records it once.
-  const [key] = useState(newKey);
   const paise = toPaise(amount);
   const tooMuch = paise !== null && paise > maxPaise;
   const needsReference = kind === "collected" || kind === "credit_paid";
@@ -110,9 +111,13 @@ function SettleForm({
       queryClient.setQueryData(["admin-shop-campaign-statement", shop.storeId], data);
       queryClient.invalidateQueries({ queryKey: ["admin-shop-campaign-balances"] });
       showToast(copy.done, "success");
-      onDone();
+      onDone(true);
     },
-    onError: (e) => showToast(errorMessage(e), "error"),
+    onError: (e) => {
+      showToast(errorMessage(e), "error");
+      // The limits shown may be out of date (someone else recorded meanwhile).
+      queryClient.invalidateQueries({ queryKey: ["admin-shop-campaign-statement", shop.storeId] });
+    },
   });
   const ready =
     paise !== null &&
@@ -185,7 +190,12 @@ function SettleForm({
         <button type="submit" className="btn btn-primary" disabled={!ready || save.isPending}>
           {save.isPending ? "Saving…" : copy.button}
         </button>
-        <button type="button" className="btn btn-ghost" onClick={onDone} disabled={save.isPending}>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => onDone(false)}
+          disabled={save.isPending}
+        >
           Cancel
         </button>
       </div>
@@ -203,6 +213,15 @@ function Statement({
   onClose: () => void;
 }) {
   const [form, setForm] = useState<FormSpec | null>(null);
+  // One key per kind of entry (and entry corrected), kept across cancel and
+  // reopen until it is recorded: a retry after a lost reply records it once.
+  const [keys, setKeys] = useState<Record<string, string>>({});
+  const formKey = form ? `${form.kind}-${form.correctsId ?? ""}` : "";
+  const openForm = (spec: FormSpec) => {
+    const k = `${spec.kind}-${spec.correctsId ?? ""}`;
+    setKeys((all) => (all[k] ? all : { ...all, [k]: newKey() }));
+    setForm(spec);
+  };
   const q = useQuery({
     queryKey: ["admin-shop-campaign-statement", shop.storeId],
     queryFn: () => adminApi.shopCampaignStatement(shop.storeId),
@@ -251,14 +270,14 @@ function Statement({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => setForm({ kind: "collected", maxPaise: balance.owedPaise })}
+                  onClick={() => openForm({ kind: "collected", maxPaise: balance.owedPaise })}
                 >
                   Record collection
                 </button>
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setForm({ kind: "waived", maxPaise: balance.owedPaise })}
+                  onClick={() => openForm({ kind: "waived", maxPaise: balance.owedPaise })}
                 >
                   Write off
                 </button>
@@ -269,18 +288,24 @@ function Statement({
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setForm({ kind: "credit_paid", maxPaise: -balance.owedPaise })}
+                  onClick={() => openForm({ kind: "credit_paid", maxPaise: -balance.owedPaise })}
                 >
                   Pay back credit
                 </button>
               </div>
             )}
-            {form && (
+            {form && keys[formKey] && (
               <SettleForm
-                key={`${form.kind}-${form.correctsId ?? ""}`}
+                key={formKey}
                 shop={balance}
                 spec={form}
-                onDone={() => setForm(null)}
+                idempotencyKey={keys[formKey]}
+                onDone={(saved) => {
+                  if (saved) {
+                    setKeys(({ [formKey]: _done, ...rest }) => rest);
+                  }
+                  setForm(null);
+                }}
               />
             )}
 
@@ -354,7 +379,7 @@ function Statement({
                                 type="button"
                                 className="btn btn-ghost btn-sm"
                                 onClick={() =>
-                                  setForm({
+                                  openForm({
                                     kind: "correction",
                                     maxPaise: left(x.id, x.amountPaise),
                                     correctsId: x.id,

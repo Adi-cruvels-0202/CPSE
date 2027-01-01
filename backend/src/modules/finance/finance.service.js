@@ -7,8 +7,8 @@ import * as deliveryReports from '../delivery/deliveryReports.service.js';
 /**
  * Admin → Finance (spec §4.3): where the money went in a date range, from the
  * ledgers and records that already exist. Read-only: it books, settles and
- * changes nothing, and it is not a settlement statement (no settlement with
- * shops is recorded yet).
+ * changes nothing, and it is not a settlement statement (what shops owe for
+ * their own campaigns is collected in shopCampaigns.service.js, 0064).
  *
  * Counted by India dates (at most 92 days):
  *   coin discounts     reward_funding_records by when the order was placed,

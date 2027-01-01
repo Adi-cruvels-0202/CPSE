@@ -204,7 +204,7 @@ export default function AdminApp() {
               <Route path="accounts" element={<Gate permission="accounts.view"><AccountsPage /></Gate>} />
               <Route path="support" element={<Gate permission="support.handle"><SupportQueue /></Gate>} />
               <Route path="rewards" element={<Gate permission="rewards.view"><RewardsPage /></Gate>} />
-              <Route path="finance" element={<Gate permission="reconciliation.view"><FinancePage /></Gate>} />
+              <Route path="finance" element={<Gate permission="reconciliation.view"><FinanceRoute /></Gate>} />
               <Route path="delivery" element={<Gate permission="delivery.view"><DeliveryRoute /></Gate>} />
               <Route path="riders" element={<Gate permission="delivery.view"><RidersRoute /></Gate>} />
               <Route path="google" element={<Gate permission="google.view"><GoogleRoute /></Gate>} />
@@ -884,6 +884,11 @@ const SHOP_TYPE_LABELS: Record<string, string> = {
 };
 
 /** Rules for earning CPSE coins, what is outstanding, and every customer's wallet. */
+function FinanceRoute() {
+  const can = useCan();
+  return <FinancePage canRecord={can('payouts.manage')} />;
+}
+
 function DeliveryRoute() {
   const can = useCan();
   return <DeliveryPage can={can} />;
@@ -921,7 +926,7 @@ function RewardsPage() {
           canToggle={() => can('rewards.configure')}
           canApprove={(c) => can('rewards.configure') && c.fundedBy === 'shop'}
           shopTypes={SHOP_TYPE_LABELS}
-          intro="CPSE campaigns give extra coins at every shop, or the kinds and cities you choose; CPSE pays. Shops' own campaigns are listed too: they give nothing until you approve them (the shop owes CPSE for the coins, and that is not collected automatically yet), and you can switch them off."
+          intro="CPSE campaigns give extra coins at every shop, or the kinds and cities you choose; CPSE pays. Shops' own campaigns are listed too: they give nothing until you approve them (the shop owes CPSE for the coins: record what it pays in Finance), and you can switch them off."
         />
       ) : <Referrals can={can} />}
     </div>

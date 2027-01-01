@@ -6,6 +6,7 @@ import { formatPaise } from "@/merchant/lib/money";
 import { EmptyState, ErrorState, PageHeader, Spinner } from "@/merchant/components/common/ui";
 import { IconTag } from "@/merchant/components/icons/Icons";
 import { adminApi, type FinanceQuery, type FinanceReport } from "./adminApi";
+import { ShopCampaignBalances } from "./ShopCampaignBalances";
 
 /**
  * Admin → Finance (spec §4.3): where the money went in a date range — who
@@ -77,7 +78,7 @@ function Lines({ caption, rows }: { caption: string; rows: [string, string][] })
   );
 }
 
-export function FinancePage() {
+export function FinancePage({ canRecord = false }: { canRecord?: boolean }) {
   const { showToast } = useToast();
   const [draft, setDraft] = useState<FinanceQuery>({ from: indiaDay(-29), to: indiaDay(0) });
   const [query, setQuery] = useState<FinanceQuery>(draft);
@@ -167,8 +168,8 @@ export function FinancePage() {
         </button>
       </form>
       <p className="tiny">
-        India dates, up to 92 days. Read-only, and not a settlement statement: settlements with
-        shops are not recorded yet, and paying riders happens in Riders.
+        India dates, up to 92 days. Read-only, and not a settlement statement: only what shops owe
+        for their own campaigns is collected here (below), and paying riders happens in Riders.
       </p>
 
       {report.isLoading ? (
@@ -178,6 +179,7 @@ export function FinancePage() {
       ) : (
         f && <Figures f={f} />
       )}
+      <ShopCampaignBalances canRecord={canRecord} />
     </div>
   );
 }

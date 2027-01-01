@@ -423,6 +423,45 @@ export interface SystemAlert {
   resolution: "recovered" | "closed" | null;
 }
 
+export interface StatementWeek {
+  start: string;
+  endsOn: string;
+  isOver: boolean;
+}
+export interface RiderStatement {
+  rider: { id: string; name: string; phone: string };
+  trips: number;
+  tripsPaise: number;
+  bonusPaise: number;
+  otherPaise: number;
+  totalPaise: number;
+  carriedPaise: number;
+  duePaise: number;
+}
+export interface RiderStatementDetail {
+  week: StatementWeek;
+  statement: RiderStatement;
+  /** Unpaid corrections made after the week ended; not part of `duePaise`. */
+  laterCorrectionsPaise: number;
+  lines: {
+    id: string;
+    deliveryId: string | null;
+    kind: string;
+    amountPaise: number;
+    distanceKm: number | null;
+    note: string | null;
+    paid: boolean;
+    at: string;
+  }[];
+  payouts: {
+    id: string;
+    amountPaise: number;
+    reference: string;
+    note: string | null;
+    at: string;
+  }[];
+}
+
 export const adminApi = {
   login: (email: string, password: string) =>
     post<{ admin: AdminMe; session: AdminSession }>("/admin/auth/login", { email, password }),

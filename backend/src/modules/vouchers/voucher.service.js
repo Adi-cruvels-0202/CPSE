@@ -321,26 +321,26 @@ export async function listBrands() {
 export async function syncCatalogue(admin) {
   const providerName = defaultProviderName();
   const brands = await voucherProvider(providerName).catalogue();
-  let added = 0;
-  let updated = 0;
-  for (const b of brands) {
-    const { data: existing } = await supabaseAdmin
-      .from('voucher_brands').select('id').eq('provider', providerName).eq('provider_brand_id', b.providerBrandId).maybeSingle();
-    const fields = {
-      name: b.name, category: b.category ?? null, description: b.description ?? null, terms: b.terms ?? null,
-      logo_url: b.logoUrl ?? null, denominations_paise: b.denominationsPaise,
-    };
-    if (existing) {
-      const { error } = await supabaseAdmin.from('voucher_brands').update(fields).eq('id', existing.id);
-      fail(error, 'Could not update a brand.');
-      updated += 1;
-    } else {
-      const { error } = await supabaseAdmin
-        .from('voucher_brands').insert({ ...fields, provider: providerName, provider_brand_id: b.providerBrandId, is_active: false });
-      fail(error, 'Could not add a brand.');
-      added += 1;
-    }
+  // One read and a few bulk writes, not two round trips per brand: a
+  // catalogue has hundreds of brands. The upsert never sends is_active or
+  // sort_order, so new brands get the column defaults (off, 0) and existing
+  // ones keep theirs.
+  const { data: existingRows, error: readError } = await supabaseAdmin
+    .from('voucher_brands').select('provider_brand_id').eq('provider', providerName);
+  fail(readError, 'Could not load the brands.');
+  const known = new Set((existingRows ?? []).map((r) => r.provider_brand_id));
+  const rows = [...new Map(brands.map((b) => [b.providerBrandId, {
+    provider: providerName, provider_brand_id: b.providerBrandId,
+    name: b.name, category: b.category ?? null, description: b.description ?? null, terms: b.terms ?? null,
+    logo_url: b.logoUrl ?? null, denominations_paise: b.denominationsPaise,
+  }])).values()];
+  for (let k = 0; k < rows.length; k += 200) {
+    const { error } = await supabaseAdmin
+      .from('voucher_brands').upsert(rows.slice(k, k + 200), { onConflict: 'provider,provider_brand_id' });
+    fail(error, 'Could not save the brands.');
   }
+  const added = rows.filter((r) => !known.has(r.provider_brand_id)).length;
+  const updated = rows.length - added;
   await recordAdminAction(admin, { action: 'voucher_catalogue_synced', targetType: 'settings', details: { provider: providerName, added, updated } });
   return { ...(await listBrands()), sync: { added, updated } };
 }

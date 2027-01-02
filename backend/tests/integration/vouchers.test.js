@@ -60,6 +60,8 @@ describe('the catalogue', () => {
     const ctx = await setup();
     const again = expectStatus(await call('post', '/admin/vouchers/brands/sync', ctx.admin.auth, {}), 200);
     expect(again.sync).toEqual({ added: 0, updated: 4 });
+    // A re-sync keeps the admin's order too, and adds no duplicates.
+    expect(again.brands).toHaveLength(4);
     expect(again.brands.find((b) => b.name === 'Swiggy').isActive).toBe(true);
   });
 

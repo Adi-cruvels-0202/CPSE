@@ -39,11 +39,20 @@ const OUTCOMES = [
   { value: "pending", label: "Leave it pending", variant: "outline" as const },
 ];
 
+/** What this page shows of an order waiting for payment. */
+type PendingOrder = {
+  id: string;
+  orderNumber: string;
+  totalPaise: number;
+  checkoutGroup?: { totalPaise: number } | null;
+};
+
 /** Same behaviour as the original mock gateway: pick an outcome, return to the payment page with it. */
 function MockPayment() {
   const { ref, orderId } = Route.useSearch();
   const [returning, setReturning] = useState<string | null>(null);
-  const orders = useQuery({
+  // One order, or the latest orders waiting for payment.
+  const orders = useQuery<{ order?: PendingOrder; orders?: PendingOrder[] }>({
     queryKey: orderId ? ["order", orderId] : ["orders", "pending_payment"],
     queryFn: orderId
       ? cpse<{ order: any }>(() => endpoints.orders.get(orderId))

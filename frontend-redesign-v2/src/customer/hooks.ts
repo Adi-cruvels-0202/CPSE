@@ -78,7 +78,11 @@ export function useAllCarts() {
 export function useCartCount(storeId: string | null | undefined) {
   const { isSignedIn } = useAuth();
   const queryClient = useQueryClient();
-  const cart = useQuery({
+  // One store's cart, or the count across all of them.
+  const cart = useQuery<{
+    cart?: { totals?: { totalQuantity?: number }; lines?: { quantity: number }[] };
+    itemCount?: number;
+  }>({
     queryKey: storeId ? ["cart", storeId] : ["cart", "all"],
     queryFn: storeId
       ? cpse<{ cart: any }>(() => endpoints.cart.get(storeId))

@@ -489,6 +489,14 @@ export const adminApi = {
   exportDeliveryReport: (q: ReportQuery) => download("/admin/delivery/reports/export", q),
   finance: (q: FinanceQuery) => get<{ finance: FinanceReport }>("/admin/finance/reconciliation", q),
   exportFinanceShops: (q: FinanceQuery) => download("/admin/finance/reconciliation/shops.csv", q),
+  shopCampaignBalances: () =>
+    get<{ ready: boolean; shops: ShopCampaignBalance[]; totals: { owedPaise: number; creditPaise: number; collectedPaise: number; waivedPaise: number } }>(
+      "/admin/finance/shop-campaigns",
+    ),
+  exportShopCampaignBalances: () => download("/admin/finance/shop-campaigns.csv", {}),
+  shopCampaignStatement: (storeId: string) => get<ShopCampaignStatement>(`/admin/finance/shop-campaigns/${storeId}`),
+  settleShopCampaigns: (storeId: string, body: ShopCampaignSettlementInput) =>
+    post<ShopCampaignStatement & { settlementId: string }>(`/admin/finance/shop-campaigns/${storeId}/settlements`, body),
   riderIncentives: () => get<{ rules: RiderIncentive[]; available: boolean }>("/admin/delivery/incentives"),
   createRiderIncentive: (body: Record<string, unknown>) => post<{ rule: RiderIncentive }>("/admin/delivery/incentives", body),
   updateRiderIncentive: (ruleId: string, body: Record<string, unknown>) => patch<{ rule: RiderIncentive }>(`/admin/delivery/incentives/${ruleId}`, body),
@@ -567,6 +575,62 @@ export const adminApi = {
   removeAdmin: (adminId: string, reason: string) => del<Team>(`/admin/admins/${adminId}`, { reason }),
 };
 
+/** What a shop owes for its own coin campaigns (migration 0064). Paise; owed below zero is a credit. */
+export interface ShopCampaignBalance {
+  storeId: string;
+  storeName: string;
+  chargedPaise: number;
+  refundedPaise: number;
+  collectedPaise: number;
+  waivedPaise: number;
+  creditPaidPaise: number;
+  correctedCollectedPaise: number;
+  correctedWaivedPaise: number;
+  correctedCreditPaidPaise: number;
+  /** Write-offs no longer needed once refunds took the balance below zero. */
+  waiverReleasedPaise: number;
+  waivedOpenPaise: number;
+  owedPaise: number;
+  grants: number;
+  lastGrantAt: string | null;
+  lastSettlementAt: string | null;
+}
+export interface ShopCampaignStatement {
+  balance: ShopCampaignBalance;
+  campaigns: {
+    id: string;
+    name: string;
+    startsAt: string;
+    endsAt: string;
+    isActive: boolean;
+    approved: boolean;
+    coinsGiven: number;
+    coinsTakenBack: number;
+    chargedPaise: number;
+    refundedPaise: number;
+  }[];
+  settlements: {
+    id: string;
+    kind: "collected" | "waived" | "credit_paid" | "correction";
+    amountPaise: number;
+    correctsId: string | null;
+    /** A write-off: what still stands of it. */
+    openPaise: number | null;
+    owedBeforePaise: number;
+    reference: string | null;
+    note: string | null;
+    recordedBy: string | null;
+    at: string;
+  }[];
+}
+export interface ShopCampaignSettlementInput {
+  kind: "collected" | "waived" | "credit_paid" | "correction";
+  correctsId?: string;
+  amountPaise: number;
+  reference?: string;
+  note?: string;
+  idempotencyKey: string;
+}
 /** `GET /admin/rewards/analytics` (migration 0067). Coins are counts; money is paise. */
 export interface RewardAnalyticsPlace {
   key: string;

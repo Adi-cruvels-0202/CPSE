@@ -438,7 +438,42 @@ async function shapeOf(name, sent) {
   return shape;
 }
 
-async function rpc(name, args = {}) {
+/**
+ * Like supabase-js: the call can be awaited directly, or narrowed first with
+ * .order() and .range() (applied to a set-returning function's rows).
+ */
+function rpc(name, args = {}) {
+  let orderBy = null;
+  let ascending = true;
+  let window = null;
+  const run = async () => {
+    const result = await callRpc(name, args);
+    if (result.error || !Array.isArray(result.data)) return result;
+    let rows = result.data;
+    if (orderBy) {
+      rows = [...rows].sort((a, b) => (a[orderBy] < b[orderBy] ? -1 : a[orderBy] > b[orderBy] ? 1 : 0) * (ascending ? 1 : -1));
+    }
+    if (window) rows = rows.slice(window[0], window[1] + 1);
+    return { ...result, data: rows };
+  };
+  const builder = {
+    order(column, options = {}) {
+      orderBy = column;
+      ascending = options.ascending !== false;
+      return builder;
+    },
+    range(from, to) {
+      window = [from, to];
+      return builder;
+    },
+    then(resolve, reject) {
+      return run().then(resolve, reject);
+    },
+  };
+  return builder;
+}
+
+async function callRpc(name, args = {}) {
   const db = await database();
   const shape = await shapeOf(name, Object.keys(args));
   const params = new Params();

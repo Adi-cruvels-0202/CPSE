@@ -77,7 +77,7 @@ Backend tests on `main` had **6 failures**, including one real CSV import bug; t
 | Paying cash for part of a voucher | ❌ | Vouchers are coins-only today; the spec's "customer pays the rest" needs a real payment gateway |
 | Platform coupons, stacking with coins, referrals | ✅ | `0055_platform_coupons_and_referrals.sql` |
 | Seasonal, category and festival campaigns with **budgets** | ✅ | Coin campaigns (`0060`): double/N× and bonus coins, dates, shop types, cities, minimum order, per-customer limit, coin budget. Coupon campaigns (`0061`, `feature/discount-campaigns`): coupons under one rupee budget, checked under a lock as each use is recorded; cancelled orders give it back |
-| Double-coins and region-specific campaigns; merchant-sponsored campaigns | ✅ | `0060`: CPSE campaigns by shop type and city; shops run their own, paid by the shop, after CPSE approves each one (value recorded per grant; collecting it from shops is not built yet) |
+| Double-coins and region-specific campaigns; merchant-sponsored campaigns | ✅ | `0060`: CPSE campaigns by shop type and city; shops run their own, paid by the shop, after CPSE approves each one (value recorded per grant; collected from shops in Admin → Finance, `0064`) |
 | Rewards admin: rules, wallets, manual adjust (permission-controlled), suspend | ✅ | Admin → Rewards |
 | Coin rules per region | ✅ | `0063` (`feature/coin-rules-by-city`): a city (the shop's city) can override base earning and checkout spending limits; Admin → Rewards → Rules by city. Coin value, expiry, bonuses and vouchers stay platform-wide |
 | Hubble admin: brands, sync, orders, ask provider | ✅ | Admin → Rewards → Brand vouchers |
@@ -181,13 +181,13 @@ New merchant without a listing; merchant with a listing; listing owned by anothe
 
 | Item | Spec | Suggested approach | Estimate |
 |---|---|---|---|
-| ~~Campaigns with budgets~~ | §3.8 | **Built**: coin campaigns (`0060`) and coupon campaigns (`0061`, `feature/discount-campaigns`). Open: collecting shop-funded coin value from shops | — |
+| ~~Campaigns with budgets~~ | §3.8 | **Built**: coin campaigns (`0060`) and coupon campaigns (`0061`, `feature/discount-campaigns`). Collecting shop-funded coin value: **built** (`0064`, `feature/shop-campaign-collection`) | — |
 | ~~Product/category exclusions for coin redemption~~ | §3.5 | **Built** (`0058`, `feature/delivery-photo-coin-limits`): shops mark a category or product "No CPSE coins"; checkout caps coins on the other items and spreads the coin discount only over them. Open: removing items from a packed order does not yet give back the coin share (see below) | — |
 | ~~Proof-of-delivery photo~~ | §1.4 | **Built** (`0058`): CPSE riders photograph the parcel at the door (private storage, short-lived links for admin, shop and customer); admins can require it; a finished delivery's photo cannot be changed | — |
 | ~~Coin share when a packed order shrinks~~ | §3.5 | **Built** (`0062`, `feature/coin-share-refund`): each line keeps its coin share; a line packed in part, not at all or substituted gives its share back as coins, off the order's discount | — |
 | ~~Rider incentives and peak-hour pay; configurable max active deliveries~~ | §1.4 | **Built** (`0059`, `feature/rider-incentives`). The weekly payout cycle is built (`0068`); automatic transfers wait on a payout provider | — |
 | ~~Delivery reports by zone/region and date range~~ | §1.8 | **Built** (`feature/delivery-reports`) | — |
-| ~~Financial reconciliation screen~~ | §4.3 | **Built** (`feature/finance-reconciliation`): Admin → Finance, read-only. Open: recording settlements with shops (and collecting shop-funded campaign value), and storing the voucher provider's cost | — |
+| ~~Financial reconciliation screen~~ | §4.3 | **Built** (`feature/finance-reconciliation`): Admin → Finance, read-only. What shops owe for their own campaigns is recorded and collected (`0064`). Open: a full settlement with shops, and storing the voucher provider's cost | — |
 | ~~Reward analytics and regional config~~ | Phase 3 | **Built**: reward analytics (`0067`, `feature/reward-analytics`) and coin rules per city (`0063`, `feature/coin-rules-by-city`) | — |
 | ~~Monitoring alerts~~ | §4.4 | **Built** (`0065`, `feature/monitoring-alerts`) | — |
 
